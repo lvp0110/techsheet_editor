@@ -12,7 +12,6 @@ const state = {
   busy: false,
   sorts: {},
   focusBlock: null,
-  selectedId: null,
 };
 
 let shellFor = null;
@@ -370,7 +369,6 @@ function blankSheet(doc) {
     number,
     width: sample.width,
     height: sample.height,
-    image: "",
     links: [],
     figures: qr ? [qr] : [],
     lead: [],
@@ -379,7 +377,6 @@ function blankSheet(doc) {
       { id: right, title: "", blocks: [], column: "right" },
     ],
     layout: [],
-    erasers: [],
     regions: [],
     split: 0.42,
   };
@@ -1165,7 +1162,6 @@ function editable(tag, className, get, set, placeholder, block, page, targets, s
   const node = h(tag, props);
   node.textContent = get() || "";
   node.addEventListener("focus", () => {
-    showBindings(bindings);
     highlightSheet(mark);
   });
   node.addEventListener("input", () => {
@@ -1283,7 +1279,6 @@ function cellEditor(row, index, page, scope, bind, mark) {
   const node = h("div", { contenteditable: "true", spellcheck: "true" });
   node.textContent = row[index] || "";
   node.addEventListener("focus", () => {
-    showBindings(bindings);
     highlightSheet(mark);
   });
   node.addEventListener("input", () => {
@@ -1388,26 +1383,6 @@ function writeSheet(bindings, previous, next) {
     if (block.original && normText(updated) === normText(block.original)) updated = block.original;
     block.text = updated;
     if (binding.mode === "span" || binding.mode === "whole") binding.anchor = next;
-    const region = regionOf(page, block);
-    if ((!region || !regionMoved(region)) && block.origin && block.text === (block.original || "")) {
-      block.x = block.origin.x;
-      block.y = block.origin.y;
-      block.w = block.origin.w;
-      block.h = block.origin.h;
-    }
-    const node = document.querySelector(`#pane-sheet [data-block="${CSS.escape(block.id)}"]`);
-    if (!node) return;
-    const text = node.querySelector(".text");
-    if (text) text.innerText = block.text;
-    placeBlock(node, page, block);
-    const rewritten = block.type === "text" && (block.text || "") !== (block.original || "");
-    node.classList.toggle("is-rewritten", rewritten);
-    node.classList.toggle("is-live", rewritten || (!node.classList.contains("is-member") && blockDirty(block)));
-    node.style.setProperty("--size", block.size || 11);
-    node.style.setProperty("--lh", String(textLeading(block)));
-    node.style.setProperty("--fit", "1");
-    const frame = node.closest(".page");
-    if (frame) renderMasks(frame, page);
   });
 }
 
@@ -1496,13 +1471,6 @@ function syncSheetImage(page, previous, next) {
     if (block.type !== "image") return;
     if (block.src !== previous && block.originalSrc !== previous) return;
     block.src = next;
-    const node = document.querySelector(`#pane-sheet [data-block="${CSS.escape(block.id)}"] img`);
-    if (!node) return;
-    node.src = media(state.doc, next);
-    const frame = node.closest(".page");
-    const blockNode = node.closest(".layout-block");
-    if (blockNode) blockNode.classList.toggle("is-live", blockDirty(block));
-    if (frame) renderMasks(frame, page);
   });
 }
 
@@ -1690,16 +1658,6 @@ function centerInside(block, box, margin) {
 
 function round1(value) {
   return Math.round(value * 10) / 10;
-}
-
-function regionOf(page, block) {
-  return (page.regions || []).find((region) => region.kind === "section" && region.blockIds.includes(block.id)) || null;
-}
-
-function regionMoved(region) {
-  const origin = region && region.origin;
-  if (!origin) return false;
-  return ["x", "y", "w", "h"].some((key) => Math.abs(Number(region[key]) - Number(origin[key])) > 0.6);
 }
 
 function reflectSheet(bind, value) {
@@ -2376,184 +2334,6 @@ function sheetFoot(doc) {
   return foot;
 }
 
-function sectionRegion(doc, page, frame, region) {
-  const node = h("div", {
-    class: "region is-section" + (regionMoved(region) ? " is-moved" : ""),
-    "data-region": region.id,
-    title: region.title || "Блок",
-  });
-  place(node, page, region);
-  node.classList.toggle("is-on", state.selectedId === region.id);
-  node.append(regionShot(doc, page, region));
-  region.blockIds.forEach((id) => {
-    const block = (page.layout || []).find((item) => item.id === id);
-    if (block) node.append(layoutBlock(doc, page, frame, block, region));
-  });
-  ["nw", "ne", "sw", "se"].forEach((corner) => {
-    const handle = h("i", { class: "handle handle-" + corner, title: "Изменить размер" });
-    handle.addEventListener("pointerdown", (event) => resizeRegion(event, page, frame, region, node, corner));
-    node.append(handle);
-  });
-  node.addEventListener("pointerdown", (event) => {
-    if (event.target.classList.contains("handle")) return;
-    selectRegion(node, region);
-  });
-  return node;
-}
-
-function regionShot(doc, page, region) {
-  const origin = region.origin || region;
-  const shot = h("div", { class: "region-shot" });
-  const img = h("img", { src: media(doc, page.image), alt: "" });
-  img.style.width = (page.width / origin.w) * 100 + "%";
-  img.style.height = (page.height / origin.h) * 100 + "%";
-  img.style.left = (-origin.x / origin.w) * 100 + "%";
-  img.style.top = (-origin.y / origin.h) * 100 + "%";
-  shot.append(img);
-  return shot;
-}
-
-function layoutBlock(doc, page, frame, block, region) {
-  const node = h("div", {
-    class: "layout-block" + (block.type === "image" ? " is-image" : "") + (block.vertical ? " is-vertical" : ""),
-    "data-block": block.id,
-  });
-  if (region) placeIn(node, region, block);
-  else place(node, page, block);
-  node.style.setProperty("--fg", block.color || "#1a242b");
-  node.style.setProperty("--bg", block.bg || "#ffffff");
-  node.style.setProperty("--size", block.size || 11);
-  node.style.setProperty("--weight", block.bold ? "700" : "400");
-  node.style.setProperty("--lh", lineHeight(block));
-  const rewritten = block.type === "text" && (block.text || "") !== (block.original || "");
-  node.classList.toggle("is-member", !!region);
-  node.classList.toggle("is-rewritten", rewritten);
-  node.classList.toggle("is-live", rewritten || imageDirty(block) || (!region && blockDirty(block)));
-  node.classList.toggle("is-on", !region && state.selectedId === block.id);
-  const query = state.query.toLowerCase();
-  if (query && block.type === "text" && (block.text || "").toLowerCase().includes(query)) node.classList.add("is-hit");
-
-  if (block.type === "image") {
-    node.append(h("img", { src: media(doc, block.src), alt: "" }));
-  } else {
-    const text = h("div", { class: "text" });
-    text.innerText = block.text || "";
-    node.append(text);
-  }
-  if (!region) {
-    ["nw", "ne", "sw", "se"].forEach((corner) => {
-      const handle = h("i", { class: "handle handle-" + corner, title: "Изменить размер" });
-      handle.addEventListener("pointerdown", (event) => resizeBlock(event, page, frame, block, node, corner));
-      node.append(handle);
-    });
-  }
-  return node;
-}
-
-function selectBlock(node, block) {
-  state.selectedId = block.id;
-  const frame = node.closest(".page");
-  frame.querySelectorAll(".layout-block, .region").forEach((item) => item.classList.toggle("is-on", item === node));
-}
-
-function selectRegion(node, region) {
-  state.selectedId = region.id;
-  const frame = node.closest(".page");
-  frame.querySelectorAll(".layout-block, .region").forEach((item) => item.classList.toggle("is-on", item === node));
-}
-
-function showBindings(bindings) {
-  document.querySelectorAll("#pane-sheet .is-on").forEach((node) => node.classList.remove("is-on"));
-  (bindings || []).forEach((binding) => {
-    const region = (binding.page.regions || []).find((item) => item.kind === "section" && item.blockIds.includes(binding.id));
-    const node = region
-      ? document.querySelector(`#pane-sheet [data-region="${CSS.escape(region.id)}"]`)
-      : document.querySelector(`#pane-sheet [data-block="${CSS.escape(binding.id)}"]`);
-    if (node) node.classList.add("is-on");
-  });
-}
-
-function resizeBlock(event, page, frame, block, node, corner) {
-  selectBlock(node, block);
-  const scale = pageScale(frame, page);
-  const start = { x: event.clientX, y: event.clientY, bx: block.x, by: block.y, bw: block.w, bh: block.h };
-  trackPointer(event, (ev) => {
-    const dx = (ev.clientX - start.x) * scale.x;
-    const dy = (ev.clientY - start.y) * scale.y;
-    const next = resizeBox({ x: start.bx, y: start.by, w: start.bw, h: start.bh }, dx, dy, corner, 16, 10);
-    block.x = next.x;
-    block.y = next.y;
-    block.w = next.w;
-    block.h = next.h;
-    place(node, page, block);
-    fitBlockText(node, block, true);
-    node.classList.add("is-live");
-    renderMasks(frame, page);
-  }, () => scheduleSave());
-}
-
-function resizeRegion(event, page, frame, region, node, corner) {
-  selectRegion(node, region);
-  const scale = pageScale(frame, page);
-  const members = region.blockIds
-    .map((id) => (page.layout || []).find((block) => block.id === id))
-    .filter(Boolean)
-    .map((block) => ({ block, x: block.x, y: block.y, w: block.w, h: block.h }));
-  const start = { x: event.clientX, y: event.clientY, box: { x: region.x, y: region.y, w: region.w, h: region.h } };
-  trackPointer(event, (ev) => {
-    const dx = (ev.clientX - start.x) * scale.x;
-    const dy = (ev.clientY - start.y) * scale.y;
-    const next = resizeBox(start.box, dx, dy, corner, 48, 28);
-    const sx = next.w / start.box.w;
-    const sy = next.h / start.box.h;
-    region.x = next.x;
-    region.y = next.y;
-    region.w = next.w;
-    region.h = next.h;
-    members.forEach((item) => {
-      const rx = (item.x - start.box.x) / start.box.w;
-      const ry = (item.y - start.box.y) / start.box.h;
-      item.block.x = next.x + rx * next.w;
-      item.block.y = next.y + ry * next.h;
-      item.block.w = item.w * sx;
-      item.block.h = item.h * sy;
-      const child = node.querySelector(`[data-block="${CSS.escape(item.block.id)}"]`);
-      if (!child) return;
-      placeIn(child, region, item.block);
-      fitBlockText(child, item.block, true);
-    });
-    place(node, page, region);
-    node.classList.toggle("is-moved", regionMoved(region));
-    renderMasks(frame, page);
-  }, () => scheduleSave());
-}
-
-function resizeBox(start, dx, dy, corner, minW, minH) {
-  let x = start.x;
-  let y = start.y;
-  let w = start.w;
-  let h = start.h;
-  if (corner.includes("e")) w = start.w + dx;
-  if (corner.includes("s")) h = start.h + dy;
-  if (corner.includes("w")) {
-    w = start.w - dx;
-    x = start.x + dx;
-  }
-  if (corner.includes("n")) {
-    h = start.h - dy;
-    y = start.y + dy;
-  }
-  if (w < minW) {
-    if (corner.includes("w")) x -= minW - w;
-    w = minW;
-  }
-  if (h < minH) {
-    if (corner.includes("n")) y -= minH - h;
-    h = minH;
-  }
-  return { x, y, w, h };
-}
-
 function trackPointer(event, onMove, onUp) {
   event.preventDefault();
   event.stopPropagation();
@@ -2569,82 +2349,9 @@ function trackPointer(event, onMove, onUp) {
   handle.addEventListener("pointerup", up);
 }
 
-function renderMasks(frame, page) {
-  const layer = frame.querySelector(".masks");
-  if (!layer) return;
-  const rects = [...(page.erasers || [])];
-  (page.regions || []).forEach((region) => {
-    if (region.kind === "section" && regionMoved(region)) rects.push({ ...region.origin, color: "#ffffff" });
-  });
-  (page.layout || []).forEach((block) => {
-    const region = regionOf(page, block);
-    if (region && regionMoved(region) && !textDirty(block) && !imageDirty(block)) return;
-    if (block.origin && blockDirty(block)) rects.push({ ...block.origin, color: block.bg || "#ffffff" });
-  });
-  layer.replaceChildren(...rects.map((rect) => {
-    const mask = h("div", { class: "mask" });
-    place(mask, page, rect);
-    mask.style.background = rect.color || "#ffffff";
-    return mask;
-  }));
-}
-
-function place(node, page, box) {
-  node.style.left = (box.x / page.width) * 100 + "%";
-  node.style.top = (box.y / page.height) * 100 + "%";
-  node.style.width = (box.w / page.width) * 100 + "%";
-  node.style.height = (box.h / page.height) * 100 + "%";
-}
-
-function placeIn(node, region, block) {
-  node.style.left = ((block.x - region.x) / region.w) * 100 + "%";
-  node.style.top = ((block.y - region.y) / region.h) * 100 + "%";
-  node.style.width = (block.w / region.w) * 100 + "%";
-  node.style.height = (block.h / region.h) * 100 + "%";
-}
-
-function placeBlock(node, page, block) {
-  const host = node.parentElement;
-  if (host && host.classList.contains("region")) {
-    const region = (page.regions || []).find((item) => item.id === host.dataset.region);
-    if (region) {
-      placeIn(node, region, block);
-      return;
-    }
-  }
-  place(node, page, block);
-}
-
 function pageScale(frame, page) {
   const rect = frame.getBoundingClientRect();
   return { x: page.width / rect.width, y: page.height / rect.height };
-}
-
-function blockDirty(block) {
-  if (block.added || !block.origin) return true;
-  const origin = block.origin;
-  const moved = ["x", "y", "w", "h"].some((key) => Math.abs(Number(block[key]) - Number(origin[key])) > 0.6);
-  if (moved) return true;
-  return textDirty(block) || imageDirty(block);
-}
-
-function textDirty(block) {
-  return !!block && block.type === "text" && (block.text || "") !== (block.original || "");
-}
-
-function imageDirty(block) {
-  return !!block && block.type === "image" && block.src !== block.originalSrc;
-}
-
-function textLeading(block) {
-  if (!block) return 11;
-  if (block.vertical) return Number(block.origin && block.origin.w) || Number(block.w) || Number(block.size) || 11;
-  if (block.lead) return block.lead;
-  const source = block.original != null ? block.original : block.text;
-  const count = Math.max(1, String(source || "").split("\n").length);
-  const height = Number((block.origin && block.origin.h) || block.h) || count * (Number(block.size) || 11);
-  block.lead = height / count;
-  return block.lead;
 }
 
 function keepMarker(original, next) {
@@ -2652,38 +2359,6 @@ function keepMarker(original, next) {
   const value = String(next || "");
   if (!marker || /^\s*[•·●]/.test(value)) return value;
   return marker[0].replace(/\s+$/, " ") + value.trim();
-}
-
-function lineHeight(block) {
-  return textLeading(block);
-}
-
-function fitBlockText(node, block, crop) {
-  if (!block || block.type !== "text") return;
-  node.style.setProperty("--lh", String(lineHeight(block)));
-  const text = node.querySelector(".text");
-  if (!text || !text.clientWidth || !text.clientHeight) return;
-  if (!block.vertical && !crop) {
-    node.style.setProperty("--fit", "1");
-    return;
-  }
-  let fit = 1;
-  node.style.setProperty("--fit", "1");
-  for (let guard = 0; guard < 8; guard += 1) {
-    const box = text.getBoundingClientRect();
-    const range = document.createRange();
-    range.selectNodeContents(text);
-    const ink = range.getBoundingClientRect();
-    const spillX = Math.max(box.left - ink.left, ink.right - box.right, 0);
-    const spillY = Math.max(box.top - ink.top, ink.bottom - box.bottom, 0);
-    const scaleX = spillX > 0.3 ? ((ink.width - spillX) / ink.width) * 0.97 : 1;
-    const scaleY = spillY > 0.3 ? ((ink.height - spillY) / ink.height) * 0.97 : 1;
-    const scale = Math.min(scaleX, scaleY);
-    if (scale >= 1) break;
-    fit = Math.max(fit * scale, 0.45);
-    node.style.setProperty("--fit", String(fit));
-    if (fit <= 0.45) break;
-  }
 }
 
 function clamp(value, min, max) {

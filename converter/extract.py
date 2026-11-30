@@ -52,13 +52,10 @@ def convert_pdf(pdf_path: Path, out_dir: Path) -> dict:
     out_dir = Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
-    (out_dir / "pages").mkdir(parents=True)
     (out_dir / "images").mkdir(parents=True)
 
     doc = pymupdf.open(pdf_path)
     page_count = doc.page_count
-    zoom = 1.2 if page_count > 20 else 2.5
-    quality = 74 if page_count > 20 else 92
 
     pages = []
     title = ""
@@ -71,10 +68,6 @@ def convert_pdf(pdf_path: Path, out_dir: Path) -> dict:
 
     for index, page in enumerate(doc):
         model = _read_page(page)
-        image_name = f"pages/{index + 1}.jpg"
-        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
-        pix.save(out_dir / image_name, jpg_quality=quality)
-
         figures, page_logo = _save_figures(doc, model["images"], out_dir, index, page.rect)
         if page_logo and not logo:
             logo = page_logo
@@ -109,14 +102,12 @@ def convert_pdf(pdf_path: Path, out_dir: Path) -> dict:
                 "number": index + 1,
                 "width": round(page.rect.width, 2),
                 "height": round(page.rect.height, 2),
-                "image": image_name,
                 "links": model["links"],
                 "figures": figures,
                 "lead": lead,
                 "subtitle": page_subtitle_lines if "\n" in page_subtitle_lines else "",
                 "sections": sections,
                 "layout": _layout(page, model, figures, logo, index + 1),
-                "erasers": [],
             }
         )
 

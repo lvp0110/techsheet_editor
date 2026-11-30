@@ -944,116 +944,6 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
 .sheet-foot [data-bind="foot-support"]:not(.is-empty) + [data-bind="foot-phone"]:not(.is-empty) { margin-left: 0.35em; }
 .sheet-links a { text-decoration: underline; margin-right: 8px; }
 .row-x { width: 28px; border: 0 !important; background: transparent; }
-.sheet-bar { display: flex; gap: 8px; margin: 0 0 8px; }
-.sheet-bar button {
-  border: 1px solid var(--line);
-  background: white;
-  border-radius: 999px;
-  padding: 4px 12px;
-  font-size: 13px;
-}
-.page {
-  position: relative;
-  background: white;
-  box-shadow: 0 12px 40px rgba(18, 42, 56, 0.16);
-}
-.page-bg { display: block; width: 100%; height: auto; }
-.masks { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
-.mask { position: absolute; }
-.layout-block {
-  position: absolute;
-  z-index: 2;
-  outline: 1px solid transparent;
-}
-.layout-block:hover { outline: 1px dashed rgba(11, 126, 171, 0.9); }
-.layout-block.is-on { z-index: 5; outline: 1.5px solid var(--accent); }
-.layout-block.is-hit { outline: 2px solid #e2b100; }
-.layout-block .text {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: transparent;
-  background: transparent;
-  caret-color: #142028;
-  outline: none;
-  font-family: Arial, "Helvetica Neue", sans-serif;
-  font-size: calc(var(--size) * var(--s, 1) * var(--fit, 1) * 1px);
-  font-weight: var(--weight, 400);
-  line-height: calc(var(--lh, var(--size)) * var(--s, 1) * 1px);
-}
-.layout-block.is-live .text,
-.layout-block:focus-within .text {
-  color: var(--fg, #1a242b);
-  background: var(--bg, #fff);
-}
-.layout-block.is-vertical .text {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  white-space: nowrap;
-  box-sizing: border-box;
-  padding-block: 0.14em;
-}
-.layout-block.is-image { z-index: 4; }
-.layout-block img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  pointer-events: none;
-}
-.region {
-  position: absolute;
-  z-index: 3;
-}
-.region.is-section:hover,
-.region.is-section.is-on {
-  outline: 1.5px solid var(--accent);
-  z-index: 5;
-}
-.region-shot {
-  display: none;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 1;
-}
-.region.is-moved .region-shot { display: block; }
-.region-shot img {
-  position: absolute;
-  max-width: none;
-}
-.layout-block.is-member {
-  z-index: 2;
-  outline: none;
-  pointer-events: none;
-}
-.layout-block.is-member:hover { outline: none; }
-.region.is-moved .layout-block.is-member:not(.is-rewritten) .text {
-  color: transparent;
-  background: transparent;
-}
-.block-ui {
-  display: none;
-  position: absolute;
-  left: 0;
-  top: -24px;
-  gap: 4px;
-  z-index: 2;
-}
-.layout-block.is-on .block-ui,
-.layout-block:focus-within .block-ui { display: flex; }
-.block-ui button {
-  border: 0;
-  border-radius: 999px;
-  background: var(--sidebar);
-  color: white;
-  font-size: 11px;
-  line-height: 1;
-  padding: 4px 7px;
-}
 .handle {
   display: none;
   position: absolute;
@@ -1063,26 +953,14 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
   border: 1.5px solid var(--accent);
   border-radius: 2px;
 }
-.layout-block:hover .handle,
-.layout-block.is-on .handle,
-.region:hover .handle,
-.region.is-on .handle,
 .hero-frame:hover .handle,
 .hero-frame.is-on .handle,
 .logo-resize:hover .handle,
 .logo-resize.is-on .handle { display: block; z-index: 2; }
-.layout-block .text { pointer-events: none; user-select: none; }
 .handle-nw { left: -5px; top: -5px; cursor: nwse-resize; }
 .handle-ne { right: -5px; top: -5px; cursor: nesw-resize; }
 .handle-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .handle-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
-.hotspot {
-  position: absolute;
-  z-index: 1;
-  border-radius: 3px;
-  outline: 2px solid transparent;
-}
-.hotspot:hover, .hotspot:focus { outline-color: var(--accent); background: rgba(11, 126, 171, 0.16); }
 .miss { color: var(--muted); padding: 12px 0 20px; }
 
 html.is-export .appbar,
@@ -1090,7 +968,6 @@ html.is-export #nav,
 html.is-export .pane-text,
 html.is-export .pane-name,
 html.is-export .sheet-tools,
-html.is-export .sheet-bar,
 html.is-export .handle,
 html.is-export .sheet-scroll,
 html.is-export .col-grip { display: none !important; }
