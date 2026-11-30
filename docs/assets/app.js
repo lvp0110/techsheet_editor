@@ -10,6 +10,7 @@ const state = {
   query: "",
   error: "",
   busy: false,
+  task: "",
   sorts: {},
   focusBlock: null,
 };
@@ -89,6 +90,14 @@ function homeView() {
       ]),
     ]);
     if (state.error) root.append(h("div", { class: "banner" }, [state.error]));
+    root.append(h("p", null, [
+      h("button", {
+        class: "btn",
+        type: "button",
+        disabled: state.busy ? "true" : null,
+        onclick: () => createTemplate(),
+      }, [state.task === "template" ? "Создаём…" : "Пустой техлист"]),
+    ]));
     root.append(filePanel("Листы", library.documents, (doc) => {
       return h("div", { class: "row" }, [
         h("div", null, [
@@ -107,6 +116,14 @@ function homeView() {
     ]),
   ]);
   if (state.error) root.append(h("div", { class: "banner" }, [state.error]));
+  root.append(h("p", null, [
+    h("button", {
+      class: "btn",
+      type: "button",
+      disabled: state.busy ? "true" : null,
+      onclick: () => createTemplate(),
+    }, [state.task === "template" ? "Создаём…" : "Пустой техлист"]),
+  ]));
 
   const input = h("input", { type: "file", accept: "application/pdf" });
   input.addEventListener("change", () => {
@@ -136,7 +153,7 @@ function homeView() {
       type: "button",
       disabled: state.busy ? "true" : null,
       onclick: () => convertLocal(file.name),
-    }, [state.busy ? "Собираем…" : "Сделать интерактив"]);
+    }, [state.task === "convert" ? "Собираем…" : "Сделать интерактив"]);
     return h("div", { class: "row" }, [
       h("div", null, [h("b", null, [file.name]), h("span", null, [formatSize(file.size)])]),
       button,
@@ -144,12 +161,21 @@ function homeView() {
   }, "В папке проекта нет PDF."));
 
   root.append(filePanel("Готовые интерактивы", library.documents, (doc) => {
+    const name = doc.title || doc.sourceName || doc.id;
     return h("div", { class: "row" }, [
       h("div", null, [
-        h("b", null, [doc.title || doc.sourceName]),
+        h("b", null, [name]),
         h("span", null, [`${doc.sourceName} · ${doc.pageCount} стр.`]),
       ]),
-      h("a", { class: "btn ghost", href: "#/doc/" + encodeURIComponent(doc.id) }, ["Открыть"]),
+      h("div", { class: "row-actions" }, [
+        h("a", { class: "btn ghost", href: "#/doc/" + encodeURIComponent(doc.id) }, ["Открыть"]),
+        h("button", {
+          class: "btn danger",
+          type: "button",
+          disabled: state.busy ? "true" : null,
+          onclick: () => deleteDoc(doc),
+        }, ["Удалить"]),
+      ]),
     ]);
   }, "Пока ничего не собрано."));
   return root;
@@ -160,6 +186,24 @@ function filePanel(title, items, row, empty) {
   if (!items.length) panel.append(h("p", { class: "empty" }, [empty]));
   items.forEach((item) => panel.append(row(item)));
   return panel;
+}
+
+async function deleteDoc(doc) {
+  const name = doc.title || doc.sourceName || doc.id;
+  if (!window.confirm("Удалить «" + name + "»?")) return;
+  state.busy = true;
+  state.task = "delete";
+  state.error = "";
+  render();
+  try {
+    await getJSON("/api/docs/" + encodeURIComponent(doc.id), { method: "DELETE" });
+    state.library = await getJSON("/api/library");
+  } catch (error) {
+    state.error = error.message;
+  }
+  state.busy = false;
+  state.task = "";
+  render();
 }
 
 function shell() {
@@ -295,7 +339,9 @@ function paint() {
     }
     if (index > 0 && !state.query) {
       const photos = (page.figures || []).filter((figure) => !isQr(figure));
-      photos.forEach((figure) => textPane.append(figureFrame(doc, figure, null, null, page)));
+      photos.forEach((figure) => {
+        textPane.append(figure.src ? figureFrame(doc, figure, null, null, page) : heroSlotButton(page, figure));
+      });
       if (!photos.length) {
         textPane.append(h("button", {
           class: "text-btn",
@@ -360,9 +406,10 @@ function removeSheet(doc, page) {
 }
 
 function blankSheet(doc) {
-  const sample = doc.pages[0] || { width: 594.96, height: 842.04 };
-  const number = doc.pages.reduce((max, page) => Math.max(max, page.number || 0), 0) + 1;
-  const qr = templateQr(doc);
+  const pages = doc.pages || [];
+  const sample = pages[0] || { width: 594.96, height: 842.04 };
+  const number = pages.reduce((max, page) => Math.max(max, page.number || 0), 0) + 1;
+  const qr = templateQr(doc) || emptyQr();
   const left = "p" + number + "-s1";
   const right = "p" + number + "-s2";
   return {
@@ -370,16 +417,110 @@ function blankSheet(doc) {
     width: sample.width,
     height: sample.height,
     links: [],
-    figures: qr ? [qr] : [],
+    figures: [emptyHero(), qr],
     lead: [],
     sections: [
-      { id: left, title: "", blocks: [], column: "left" },
-      { id: right, title: "", blocks: [], column: "right" },
+      { id: left, title: "", blocks: [], column: "left", slot: true },
+      { id: right, title: "", blocks: [], column: "right", slot: true },
     ],
     layout: [],
     regions: [],
     split: 0.42,
   };
+}
+
+function emptyHero() {
+  return { role: "hero", src: "", x: 340, y: 66, w: 220, h: 150 };
+}
+
+function emptyQr() {
+  return { role: "qr", src: "", href: "", x: 18, y: 760, w: 52, h: 52 };
+}
+
+function templateDocument(id) {
+  return {
+    id,
+    sourceName: "Шаблон",
+    title: "",
+    subtitle: "",
+    meta: ["ТУ", "Технический лист № Версия от"],
+    labels: ["", ""],
+    logo: "images/logo.png",
+    navBrand: "images/nav-brand.png",
+    navWidth: 64.8,
+    navBar: 317.8,
+    navQr: 61.2,
+    contacts: {
+      phone: "8 (800) 222-08-77",
+      phoneHref: "tel:+78002220877",
+      email: "support@acoustic.ru",
+      site: "www.acoustic.ru",
+      siteHref: "https://www.acoustic.ru",
+      disclaimer: "Группа компаний «Акустик Групп» оставляет за собой право вносить изменения без уведомления Техническая поддержка",
+    },
+    textAvailable: true,
+    notice: "",
+    pageCount: 1,
+    template: true,
+    pages: [blankSheet({ pages: [] })],
+  };
+}
+
+async function createTemplate() {
+  if (state.busy) return;
+  const id = "list-" + Date.now().toString(36);
+  const doc = templateDocument(id);
+  if (published) {
+    try {
+      doc.navBrand = await assetDataUrl("nav-brand.png", "Не удалось открыть картинку плашки.");
+      doc.logo = await assetDataUrl("logo.png", "Не удалось открыть логотип.");
+    } catch (error) {
+      state.error = error.message;
+      render();
+      return;
+    }
+    state.doc = doc;
+    try {
+      localStorage.setItem(draftKey(id), JSON.stringify(doc));
+    } catch (error) {
+      state.error = "Не удалось сохранить шаблон в браузере.";
+      render();
+      return;
+    }
+    location.hash = "#/doc/" + encodeURIComponent(id);
+    return;
+  }
+  state.busy = true;
+  state.task = "template";
+  state.error = "";
+  render();
+  try {
+    const result = await getJSON("/api/template", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(doc),
+    });
+    state.busy = false;
+    state.task = "";
+    location.hash = "#/doc/" + encodeURIComponent(result.id);
+  } catch (error) {
+    state.error = error.message;
+    state.busy = false;
+    state.task = "";
+    render();
+  }
+}
+
+async function assetDataUrl(name, message) {
+  const response = await fetch((published ? siteUrl("assets/") : "/assets/") + name);
+  if (!response.ok) throw new Error(message);
+  const blob = await response.blob();
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error(message));
+    reader.readAsDataURL(blob);
+  });
 }
 
 function templateQr(doc) {
@@ -425,8 +566,8 @@ function headBlock(doc, page) {
     doc.title = value;
     const heading = document.querySelector(".appbar h1");
     if (heading) heading.textContent = value || doc.sourceName;
-  }, null, null, page, null, null, "title", "head"));
-  block.append(editable("p", "subtitle", () => doc.subtitle, (value) => { doc.subtitle = value; }, "Подзаголовок", null, page, null, null, "subtitle", "head"));
+  }, "Заголовок", null, page, null, null, "title", "head"));
+  block.append(editable("p", "subtitle", () => doc.subtitle, (value) => { doc.subtitle = value; }, "Описание", null, page, null, null, "subtitle", "head"));
   const order = metaOrder(doc);
   const tuIndexes = order.filter((index) => isTu(doc.meta[index]));
   tuIndexes.forEach((index, position) => block.append(tuField(doc, index, position === tuIndexes.length - 1)));
@@ -453,7 +594,8 @@ function headBlock(doc, page) {
   });
   if (page) {
     (page.figures || []).forEach((figure) => {
-      if (!isQr(figure)) tail.append(figureFrame(doc, figure, null, null, page));
+      if (isQr(figure)) return;
+      tail.append(figure.src ? figureFrame(doc, figure, null, null, page) : heroSlotButton(page, figure));
     });
   }
   if (tail.childElementCount) block.append(tail);
@@ -482,7 +624,7 @@ function tuField(doc, index, showAdd) {
     () => tuNumber(doc.meta[index]),
     (value) => {
       doc.meta[index] = tuLabel(value);
-      reflectSheet("meta-" + index, tuNumber(value) ? doc.meta[index] : "");
+      reflectSheet("meta-" + index, tuNumber(value) ? doc.meta[index] : (doc.template ? "ТУ" : ""));
     },
     "Номер",
     null,
@@ -602,17 +744,33 @@ function metaOrder(doc) {
 function navBlock(doc, page) {
   const labels = doc.labels || [];
   const codes = qrEntries(doc);
-  if (!labels.length && !codes.length) return null;
+  if (!labels.length && !codes.length && !doc.template) return null;
   const block = h("section", { class: "nav-block" });
+  block.append(navBrandField(doc));
   if (labels.length) block.append(kickerRow(doc, page));
   codes.forEach((entries) => block.append(qrField(doc, entries)));
   return block;
 }
 
+function navBrandField(doc) {
+  const row = h("div", { class: "nav-brand-field" });
+  if (doc.navBrand) row.append(h("img", { src: media(doc, doc.navBrand), alt: "" }));
+  row.append(h("button", {
+    class: "text-btn",
+    type: "button",
+    onclick: () => pickImage((src) => {
+      doc.navBrand = src;
+      paint();
+      scheduleSave();
+    }),
+  }, [doc.navBrand ? "Заменить картинку плашки" : "Картинка плашки"]));
+  return row;
+}
+
 function kickerRow(doc, page) {
   const row = h("div", { class: "kicker" });
   doc.labels.forEach((label, index) => {
-    const source = labelSource(doc, index);
+    const tone = labelTone(doc, index);
     const field = editable(
       "span",
       "kicker-field",
@@ -626,12 +784,11 @@ function kickerRow(doc, page) {
       "label-" + index,
       index < 2 ? "nav" : null,
     );
-    const bg = source && source.bg ? source.bg : "#ffffff";
-    const fg = source && source.color ? source.color : "#000000";
-    field.style.background = bg;
-    field.style.color = fg;
-    field.style.fontWeight = source && source.bold ? "700" : "400";
-    if (lightColor(bg)) field.style.borderColor = "#c5ced4";
+    field.style.background = tone.bg;
+    field.style.color = tone.color;
+    field.style.fontWeight = tone.bold ? "700" : "400";
+    if (lightColor(tone.bg)) field.style.borderColor = "#c5ced4";
+    else field.classList.add("is-on-dark");
     const item = h("div", { class: "kicker-item" });
     item.append(field, kickerStyle(doc, index));
     row.append(item);
@@ -718,6 +875,20 @@ function kickerStyle(doc, index) {
   return tools;
 }
 
+function labelTone(doc, index) {
+  const source = labelSource(doc, index);
+  if (source && (source.bg || source.color)) {
+    return {
+      bg: source.bg || "#ffffff",
+      color: source.color || "#000000",
+      bold: !!source.bold,
+    };
+  }
+  if (index === 0) return { bg: "#00ade5", color: "#ffffff", bold: true };
+  if (index === 1) return { bg: "#ffffff", color: "#111111", bold: false };
+  return { bg: "#ffffff", color: "#000000", bold: false };
+}
+
 function labelSource(doc, index) {
   for (const item of doc.pages || []) {
     const verticals = (item.layout || [])
@@ -800,6 +971,7 @@ async function applyQr(doc, entries, href) {
       syncSheetImage(page, previous, original);
     });
     scheduleSave();
+    paint();
     return;
   }
   setStatus("Собираем QR…");
@@ -808,6 +980,7 @@ async function applyQr(doc, entries, href) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ href }),
   })).src;
+  const missing = entries.some(({ figure }) => !figure.src);
   entries.forEach(({ page, figure }) => {
     if (!figure.originalSrc) figure.originalSrc = figure.src;
     const previous = figure.src;
@@ -817,6 +990,7 @@ async function applyQr(doc, entries, href) {
     replaceSheetImage(page, previous, src);
   });
   scheduleSave();
+  if (missing) paint();
 }
 
 function figureFrame(doc, figure, className, onReplace, page) {
@@ -838,6 +1012,19 @@ function figureFrame(doc, figure, className, onReplace, page) {
     }),
   }, ["Заменить"]));
   return fig;
+}
+
+function heroSlotButton(page, figure) {
+  return h("button", {
+    class: "text-btn",
+    type: "button",
+    onclick: () => pickImage((src) => {
+      if (figure) figure.src = src;
+      else page.figures.push({ role: "hero", src, x: 340, y: 66, w: 220, h: 150 });
+      paint();
+      scheduleSave();
+    }),
+  }, ["Изображение в шапку"]);
 }
 
 function sectionCard(doc, section, page) {
@@ -1864,6 +2051,16 @@ function sheetNav(doc, page, navW, navBar, navQr) {
   brand.style.flexBasis = navBar + "px";
   if (doc.navBrand) {
     brand.style.backgroundImage = `url("${media(doc, doc.navBrand)}")`;
+  } else {
+    brand.classList.add("is-blank");
+    brand.addEventListener("click", (event) => {
+      if (event.target.closest(".handle")) return;
+      pickImage((src) => {
+        doc.navBrand = src;
+        paint();
+        scheduleSave();
+      });
+    });
   }
   placeBrandText(brand, widths.side, doc);
   const brandText = h("div", { class: "nav-v" }, [
@@ -1883,14 +2080,14 @@ function sheetNav(doc, page, navW, navBar, navQr) {
   const qrBox = h("div", { class: "nav-qr" });
   qrBox.style.height = navQr + "px";
   qrBox.style.flexBasis = navQr + "px";
-  if (qr) {
+  if (qr && qr.src) {
     const image = h("img", { src: media(doc, qr.src), alt: "QR" });
     if (qr.href) {
       const link = h("a", { href: qr.href, target: "_blank", rel: "noopener" });
       link.append(image);
       qrBox.append(link);
     } else qrBox.append(image);
-  }
+  } else qrBox.append(h("span", { class: "nav-qr-slot" }, ["QR"]));
   nav.append(brand, topic, qrBox);
   addNavWidthHandle(nav);
   const handle = nav.querySelector(":scope > .handle-nav-w");
@@ -1910,11 +2107,19 @@ function sheetHead(doc, page) {
   const head = h("header", { class: "sheet-head" });
   const left = h("div", { class: "head-left" });
   if (doc.logo) left.append(logoFrame(doc, page));
-  left.append(h("h2", { class: "sheet-title", "data-bind": "title" }, [doc.title || ""]));
-  left.append(h("p", { class: "sheet-sub", "data-bind": "subtitle" }, [page.subtitle || doc.subtitle || ""]));
+  else left.append(emptyLogoFrame(doc));
+  const titleProps = { class: "sheet-title", "data-bind": "title" };
+  const subProps = { class: "sheet-sub", "data-bind": "subtitle" };
+  if (doc.template && !doc.title) titleProps["data-placeholder"] = "Заголовок";
+  if (doc.template && !(page.subtitle || doc.subtitle)) subProps["data-placeholder"] = "Описание";
+  left.append(h("h2", titleProps, [doc.title || ""]));
+  left.append(h("p", subProps, [page.subtitle || doc.subtitle || ""]));
   (doc.meta || []).forEach((item, index) => {
     if (!isTu(item)) return;
-    left.append(h("p", { class: "sheet-tu", "data-bind": "meta-" + index }, [tuNumber(item) ? tuLabel(item) : ""]));
+    const number = tuNumber(item);
+    const props = { class: "sheet-tu", "data-bind": "meta-" + index };
+    if (doc.template && !number) props["data-placeholder"] = "ТУ";
+    left.append(h("p", props, [number ? tuLabel(item) : ""]));
   });
   page.lead.forEach((block, index) => left.append(renderLead(page, block, index)));
   const right = h("div", { class: "head-right" });
@@ -1932,8 +2137,34 @@ function sheetHead(doc, page) {
   return head;
 }
 
+function emptyLogoFrame(doc) {
+  const frame = h("button", {
+    class: "logo-resize is-empty-slot",
+    type: "button",
+    onclick: () => pickImage((src) => {
+      doc.logo = src;
+      paint();
+      scheduleSave();
+    }),
+  }, ["Логотип"]);
+  return frame;
+}
+
 function heroFrame(doc, page, figure, wide) {
   const frame = h("div", { class: "hero-frame " + (wide ? "sheet-banner" : "sheet-hero") });
+  if (!figure.src) {
+    frame.classList.add("is-empty-slot");
+    frame.append(h("button", {
+      class: "text-btn",
+      type: "button",
+      onclick: () => pickImage((src) => {
+        figure.src = src;
+        paint();
+        scheduleSave();
+      }),
+    }, ["Изображение"]));
+    return frame;
+  }
   if (figure.displayW) {
     frame.style.width = figure.displayW + "px";
     frame.classList.add("is-sized");
@@ -2163,7 +2394,7 @@ function sheetSection(doc, section) {
   const titled = (section.title || "").trim();
   const filled = (section.blocks || []).length > 0;
   const node = h("section", {
-    class: "sheet-sec" + (titled || filled ? "" : " is-empty"),
+    class: "sheet-sec" + (titled || filled ? "" : " is-empty") + (section.slot && !titled && !filled ? " is-slot" : ""),
     "data-section": section.id,
   });
   const title = h("h3");
@@ -2643,9 +2874,23 @@ async function updatePublishedLibrary(token, doc) {
   const library = JSON.parse(decodeBase64(payload.content || ""));
   const pages = (doc.pages || []).length;
   const item = (library.documents || []).find((entry) => entry.id === doc.id);
-  if (!item || (item.title === (doc.title || item.title) && item.pageCount === pages)) return;
-  item.title = doc.title || item.title;
-  item.pageCount = pages;
+  const title = doc.title || "Технический лист";
+  if (!item) {
+    library.documents = library.documents || [];
+    library.documents.unshift({
+      id: doc.id,
+      title,
+      sourceName: doc.sourceName || "Шаблон",
+      pageCount: pages,
+      textAvailable: doc.textAvailable !== false,
+      created: new Date().toISOString().slice(0, 19),
+    });
+  } else if (item.title === title && item.pageCount === pages) {
+    return;
+  } else {
+    item.title = title;
+    item.pageCount = pages;
+  }
   await putRepoFile(token, "docs/library.json", JSON.stringify(library), "Обновить список листов");
 }
 
@@ -2785,16 +3030,19 @@ async function convertLocal(name) {
 
 async function convert(body, contentType) {
   state.busy = true;
+  state.task = "convert";
   state.error = "";
   render();
   try {
     const headers = contentType ? { "Content-Type": contentType } : undefined;
     const result = await getJSON("/api/convert", { method: "POST", body, headers });
     state.busy = false;
+    state.task = "";
     location.hash = "#/doc/" + encodeURIComponent(result.id);
   } catch (error) {
     state.error = error.message;
     state.busy = false;
+    state.task = "";
     render();
   }
 }

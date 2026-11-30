@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sys
 import tempfile
 import uuid
@@ -21,6 +22,8 @@ from publish import build_sheet_pdf
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 OUT = ROOT / "output"
+BRAND = WEB / "template" / "nav-brand.png"
+LOGO = WEB / "template" / "logo.png"
 MAX_BYTES = 80 * 1024 * 1024
 ID_RE = re.compile(r"^[\w.\-]{1,80}$", re.UNICODE)
 
@@ -38,6 +41,10 @@ class App(BaseHTTPRequestHandler):
             return self._file(WEB / "app.css", "text/css; charset=utf-8")
         if path == "/assets/app.js":
             return self._file(WEB / "app.js", "text/javascript; charset=utf-8")
+        if path == "/assets/nav-brand.png":
+            return self._file(BRAND, "image/png")
+        if path == "/assets/logo.png":
+            return self._file(LOGO, "image/png")
         if path == "/api/library":
             return self._json(library())
         if path.startswith("/api/docs/"):
@@ -49,6 +56,14 @@ class App(BaseHTTPRequestHandler):
             return self._media(path.removeprefix("/media/"))
         self.send_error(404)
 
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        prefix = "/api/docs/"
+        if not path.startswith(prefix) or "/" in path.removeprefix(prefix):
+            self.send_error(404)
+            return
+        self._delete(unquote(path.removeprefix(prefix)))
+
     def do_POST(self):
         path = urlparse(self.path).path
         if path.startswith("/api/docs/"):
@@ -59,6 +74,8 @@ class App(BaseHTTPRequestHandler):
                 return self._upload_image(rest.removesuffix("/image"))
             if rest.endswith("/qr"):
                 return self._qr(rest.removesuffix("/qr"))
+        if path == "/api/template":
+            return self._template()
         if path != "/api/convert":
             self.send_error(404)
             return
@@ -118,9 +135,68 @@ class App(BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 meta = {}
         meta["id"] = doc_id
-        meta["title"] = document.get("title") or meta.get("title") or doc_id
+        meta["title"] = document.get("title") or meta.get("title") or "Технический лист"
+        meta["pageCount"] = len(document.get("pages") or [])
+        meta["sourceName"] = meta.get("sourceName") or document.get("sourceName") or doc_id
+        meta["textAvailable"] = bool(document.get("textAvailable", meta.get("textAvailable", True)))
+        if not meta.get("created"):
+            meta["created"] = datetime.now().isoformat(timespec="seconds")
         meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         self._json({"ok": True})
+
+    def _delete(self, doc_id):
+        folder = self._doc_folder(doc_id)
+        if folder is None:
+            return self._json({"error": "Документ не найден."}, 404)
+        resolved = folder.resolve()
+        if OUT.resolve() not in resolved.parents:
+            return self._json({"error": "Документ не найден."}, 404)
+        shutil.rmtree(resolved)
+        self._json({"ok": True})
+
+    def _template(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > 2 * 1024 * 1024:
+            return self._json({"error": "Пустой шаблон."}, 400)
+        try:
+            document = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return self._json({"error": "Некорректный шаблон."}, 400)
+        if not isinstance(document, dict) or not isinstance(document.get("pages"), list) or not document["pages"]:
+            return self._json({"error": "Некорректный шаблон."}, 400)
+        doc_id = str(document.get("id") or "list")
+        if not valid_id(doc_id):
+            doc_id = "list"
+        OUT.mkdir(parents=True, exist_ok=True)
+        base = doc_id
+        number = 2
+        while (OUT / doc_id).exists():
+            doc_id = f"{base}-{number}"
+            number += 1
+            if not valid_id(doc_id):
+                return self._json({"error": "Не удалось создать лист."}, 500)
+        folder = OUT / doc_id
+        folder.mkdir()
+        (folder / "images").mkdir()
+        if BRAND.is_file():
+            shutil.copy2(BRAND, folder / "images" / "nav-brand.png")
+            document["navBrand"] = "images/nav-brand.png"
+        if LOGO.is_file():
+            shutil.copy2(LOGO, folder / "images" / "logo.png")
+            document["logo"] = "images/logo.png"
+        document["id"] = doc_id
+        document["pageCount"] = len(document["pages"])
+        (folder / "document.json").write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+        meta = {
+            "id": doc_id,
+            "title": document.get("title") or "Технический лист",
+            "sourceName": document.get("sourceName") or "Шаблон",
+            "pageCount": document["pageCount"],
+            "textAvailable": True,
+            "created": datetime.now().isoformat(timespec="seconds"),
+        }
+        (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        self._json({"id": doc_id, "title": meta["title"]})
 
     def _upload_image(self, doc_id):
         folder = self._doc_folder(doc_id)

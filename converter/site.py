@@ -44,6 +44,10 @@ def main() -> None:
     shutil.copy2(WEB / "app.css", assets / "app.css")
     shutil.copy2(WEB / "app.js", assets / "app.js")
     shutil.copy2(WEB / "qrcode.js", assets / "qrcode.js")
+    for name in ("nav-brand.png", "logo.png"):
+        asset = WEB / "template" / name
+        if asset.is_file():
+            shutil.copy2(asset, assets / name)
     html = (WEB / "index.html").read_text(encoding="utf-8")
     html = html.replace("<title>Интерактив из PDF</title>", "<title>Технические листы</title>")
     html = html.replace('href="/assets/app.css"', 'href="assets/app.css"')
