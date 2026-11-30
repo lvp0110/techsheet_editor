@@ -976,6 +976,38 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
   overflow-wrap: anywhere;
   cursor: default;
 }
+html.is-export .sheet-sec table {
+  margin: 0;
+}
+html.is-export .sheet-table-frame { margin: 2px 0 6px; }
+html.is-export .sheet-sec th,
+html.is-export .sheet-sec td {
+  position: relative;
+  border: 0;
+}
+html.is-export .export-rule {
+  position: absolute;
+  background: #222;
+  pointer-events: none;
+}
+html.is-export .export-rule-right,
+html.is-export .export-rule-left {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: scaleX(0.25);
+}
+html.is-export .export-rule-right { right: 0; transform-origin: right center; }
+html.is-export .export-rule-left { left: 0; transform-origin: left center; }
+html.is-export .export-rule-bottom,
+html.is-export .export-rule-top {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: scaleY(0.25);
+}
+html.is-export .export-rule-bottom { bottom: 0; transform-origin: bottom center; }
+html.is-export .export-rule-top { top: 0; transform-origin: top center; }
 .col-grip {
   position: absolute;
   top: 0;

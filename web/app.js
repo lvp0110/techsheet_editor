@@ -303,6 +303,7 @@ function paint() {
   if (!doc.pages.length) sheetPane.append(h("p", { class: "empty" }, ["Листов нет. Добавьте шаблон листа."]));
   doc.pages.forEach((page) => syncRegions(page));
   doc.pages.forEach((page) => sheetPane.append(sheetPage(doc, page)));
+  if (exportSheet) markExportRules();
   const jump = state.scrollSheet;
   const sectionJump = state.scrollSection;
   state.scrollSheet = null;
@@ -2421,6 +2422,24 @@ function renderSheetBlock(doc, section, block, index) {
   return h("p", { class: className, "data-bind": `blk-${section.id}-${index}` }, [block.text || ""]);
 }
 
+function markExportRules() {
+  clearExportRules();
+  document.querySelectorAll(".sheet-table-frame").forEach((frame) => {
+    frame.append(exportRule("export-rule-left"), exportRule("export-rule-top"));
+    frame.querySelectorAll("th, td").forEach((cell) => {
+      cell.append(exportRule("export-rule-right"), exportRule("export-rule-bottom"));
+    });
+  });
+}
+
+function clearExportRules() {
+  document.querySelectorAll(".export-rule").forEach((node) => node.remove());
+}
+
+function exportRule(kind) {
+  return h("i", { class: "export-rule " + kind });
+}
+
 function sheetTable(section, index, table) {
   const key = section.id + "-" + index;
   const widths = columnWidths(table);
@@ -2955,6 +2974,7 @@ async function exportPdfInBrowser() {
   if (button) button.disabled = true;
   const root = document.documentElement;
   root.classList.add("is-export");
+  markExportRules();
   try {
     setStatus("Собираем PDF…");
     await waitForSheetPaint();
@@ -2967,6 +2987,7 @@ async function exportPdfInBrowser() {
   } catch (error) {
     setStatus(error.message || "Не удалось собрать PDF.");
   } finally {
+    clearExportRules();
     root.classList.remove("is-export");
     if (button) button.disabled = false;
   }
@@ -3021,7 +3042,7 @@ async function captureSheet(node) {
 async function rasterSheet(node, width, height) {
   const render = await loadHtml2Canvas();
   const canvas = await render(node, {
-    scale: 2,
+    scale: 4,
     backgroundColor: "#ffffff",
     useCORS: true,
     logging: false,
@@ -3032,7 +3053,7 @@ async function rasterSheet(node, width, height) {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
       else reject(new Error("Не удалось собрать страницу PDF."));
-    }, "image/jpeg", 0.92);
+    }, "image/jpeg", 0.95);
   });
   return {
     jpeg: new Uint8Array(await jpeg.arrayBuffer()),
@@ -3081,7 +3102,7 @@ function buildSheetPdf(shots) {
     const contentBytes = encoder.encode(content);
     add([
       "<< /Type /XObject /Subtype /Image /Width " + shot.pixelWidth + " /Height " + shot.pixelHeight
-        + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + shot.jpeg.length + " >>\nstream\n",
+        + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate false /Filter /DCTDecode /Length " + shot.jpeg.length + " >>\nstream\n",
       shot.jpeg,
       "\nendstream",
     ]);

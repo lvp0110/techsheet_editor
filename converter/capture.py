@@ -148,9 +148,9 @@ def capture_sheets(page_url: str) -> list[dict]:
                             "y": max(0, float(box["y"])),
                             "width": float(box["cssWidth"]),
                             "height": float(box["cssHeight"]),
-                            "scale": 2,
+                            "scale": 4,
                         },
-                    }, timeout=30)
+                    }, timeout=60)
                     shots.append({
                         "png": base64.b64decode(image["data"]),
                         "width": float(box["width"]),

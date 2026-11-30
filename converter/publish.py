@@ -15,7 +15,13 @@ def build_sheet_pdf(shots: list, dest: Path) -> None:
         width = float(shot["width"])
         height = float(shot["height"])
         sheet = pdf.new_page(width=width, height=height)
-        sheet.insert_image(sheet.rect, stream=shot["png"], keep_proportion=False)
+        pixmap = pymupdf.Pixmap(shot["png"])
+        if pixmap.alpha:
+            pixmap = pymupdf.Pixmap(pymupdf.csRGB, pixmap)
+        jpeg = pixmap.tobytes("jpeg", jpg_quality=95)
+        sheet.insert_image(sheet.rect, stream=jpeg, keep_proportion=False)
+        for image in sheet.get_images():
+            pdf.xref_set_key(image[0], "Interpolate", "false")
         css_w = float(shot.get("cssWidth") or width)
         css_h = float(shot.get("cssHeight") or height)
         if css_w <= 0 or css_h <= 0:
