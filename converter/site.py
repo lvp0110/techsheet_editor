@@ -2,14 +2,38 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 OUT = ROOT / "output"
 DEST = ROOT / "docs"
+
+
+def github_repo() -> dict:
+    owner, repo = "lvp0110", "techsheet_editor"
+    try:
+        url = subprocess.check_output(
+            ["git", "remote", "get-url", "origin"],
+            cwd=ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        url = ""
+    match = re.search(r"github\.com[:/]([^/]+)/([^/.]+)", url)
+    if match:
+        owner, repo = match.group(1), match.group(2)
+    return {"owner": owner, "repo": repo, "branch": "main"}
+
+
+def _asset_version(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:10]
 
 
 def main() -> None:
@@ -28,9 +52,13 @@ def main() -> None:
         '<script src="assets/app.js"></script>',
         '<script src="assets/qrcode.js"></script>\n  <script src="assets/app.js"></script>',
     )
+    html = html.replace('href="assets/app.css"', 'href="assets/app.css?v=' + _asset_version(assets / "app.css") + '"')
+    html = html.replace('src="assets/qrcode.js"', 'src="assets/qrcode.js?v=' + _asset_version(assets / "qrcode.js") + '"')
+    html = html.replace('src="assets/app.js"', 'src="assets/app.js?v=' + _asset_version(assets / "app.js") + '"')
+    repo = json.dumps(github_repo(), ensure_ascii=False)
     html = html.replace(
         "<body>",
-        "<body>\n  <script>window.SITE_STATIC = true;</script>",
+        "<body>\n  <script>window.SITE_STATIC = true; window.SITE_REPO = " + repo + ";</script>",
         1,
     )
     (DEST / "index.html").write_text(html, encoding="utf-8")
