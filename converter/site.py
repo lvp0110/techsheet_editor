@@ -19,10 +19,15 @@ def main() -> None:
     assets.mkdir(parents=True)
     shutil.copy2(WEB / "app.css", assets / "app.css")
     shutil.copy2(WEB / "app.js", assets / "app.js")
+    shutil.copy2(WEB / "qrcode.js", assets / "qrcode.js")
     html = (WEB / "index.html").read_text(encoding="utf-8")
     html = html.replace("<title>Интерактив из PDF</title>", "<title>Технические листы</title>")
     html = html.replace('href="/assets/app.css"', 'href="assets/app.css"')
     html = html.replace('src="/assets/app.js"', 'src="assets/app.js"')
+    html = html.replace(
+        '<script src="assets/app.js"></script>',
+        '<script src="assets/qrcode.js"></script>\n  <script src="assets/app.js"></script>',
+    )
     html = html.replace(
         "<body>",
         "<body>\n  <script>window.SITE_STATIC = true;</script>",

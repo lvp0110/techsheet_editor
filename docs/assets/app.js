@@ -2,7 +2,6 @@ const app = document.querySelector("#app");
 const exportSheet = new URLSearchParams(location.search).get("export") === "1";
 const published = window.SITE_STATIC === true;
 if (exportSheet) document.documentElement.classList.add("is-export");
-if (published) document.documentElement.classList.add("is-published");
 
 const state = {
   library: null,
@@ -57,7 +56,7 @@ async function openDoc(id) {
     const url = published
       ? siteUrl("data/" + encodeURIComponent(id) + "/document.json")
       : "/api/docs/" + encodeURIComponent(id);
-    state.doc = await getJSON(url);
+    state.doc = (published && readDraft(id)) || await getJSON(url);
     state.mode = "sheet";
     shellFor = null;
   } catch (error) {
@@ -87,7 +86,7 @@ function homeView() {
     const root = h("main", { class: "home" }, [
       h("h1", null, ["Технические листы"]),
       h("p", { class: "lede" }, [
-        "Откройте лист. Слева содержание и текст, справа собранная страница.",
+        "Откройте лист и правьте его здесь. Изменения остаются в этом браузере.",
       ]),
     ]);
     if (state.error) root.append(h("div", { class: "banner" }, [state.error]));
@@ -184,7 +183,7 @@ function shell() {
       paint();
     }
   });
-  const download = published ? null : h("button", {
+  const download = h("button", {
     id: "export-pdf",
     class: "btn",
     type: "button",
@@ -194,7 +193,7 @@ function shell() {
     h("header", { class: "appbar" }, [
       back,
       h("h1", null, [doc.title || doc.sourceName]),
-      published ? null : h("span", { id: "save-state", class: "save-state" }, ["Сохранено"]),
+      h("span", { id: "save-state", class: "save-state" }, [published ? "Сохранено в браузере" : "Сохранено"]),
       h("label", { class: "search" }, [search]),
       download,
     ]),
@@ -800,18 +799,18 @@ async function applyQr(doc, entries, href) {
     return;
   }
   setStatus("Собираем QR…");
-  const result = await getJSON("/api/docs/" + encodeURIComponent(doc.id) + "/qr", {
+  const src = published ? qrImage(href) : (await getJSON("/api/docs/" + encodeURIComponent(doc.id) + "/qr", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ href }),
-  });
+  })).src;
   entries.forEach(({ page, figure }) => {
     if (!figure.originalSrc) figure.originalSrc = figure.src;
     const previous = figure.src;
     figure.href = href;
-    figure.src = result.src;
-    syncSheetImage(page, previous, result.src);
-    replaceSheetImage(page, previous, result.src);
+    figure.src = src;
+    syncSheetImage(page, previous, src);
+    replaceSheetImage(page, previous, src);
   });
   scheduleSave();
 }
@@ -2843,11 +2842,41 @@ function siteUrl(path) {
 }
 
 function media(doc, src) {
-  const clean = String(src || "").split("?")[0];
+  const value = String(src || "");
+  if (/^(data:|blob:)/i.test(value)) return value;
+  const clean = value.split("?")[0];
   const path = clean.split("/").map(encodeURIComponent).join("/");
   const id = encodeURIComponent(doc.id);
   if (published) return siteUrl("data/" + id + "/" + path);
   return "/media/" + id + "/" + path;
+}
+
+function draftKey(id) {
+  return "sheet-draft:" + id;
+}
+
+function readDraft(id) {
+  try {
+    const raw = localStorage.getItem(draftKey(id));
+    if (!raw) return null;
+    const doc = JSON.parse(raw);
+    if (!doc || !Array.isArray(doc.pages)) return null;
+    doc.id = id;
+    return doc;
+  } catch (error) {
+    return null;
+  }
+}
+
+function qrImage(href) {
+  if (typeof qrcode !== "function") throw new Error("Не удалось собрать QR-код.");
+  if (qrcode.stringToBytesFuncs && qrcode.stringToBytesFuncs["UTF-8"]) {
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+  }
+  const code = qrcode(0, "M");
+  code.addData(href);
+  code.make();
+  return code.createDataURL(8, 2);
 }
 
 let saveTimer = null;
@@ -2859,7 +2888,6 @@ function setStatus(text) {
 }
 
 function scheduleSave() {
-  if (published) return;
   setStatus("Правки…");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -2872,6 +2900,15 @@ async function saveDocument() {
   const doc = state.doc;
   if (!doc) return;
   setStatus("Сохраняем…");
+  if (published) {
+    try {
+      localStorage.setItem(draftKey(doc.id), JSON.stringify(doc));
+    } catch (error) {
+      throw new Error("Не удалось сохранить правки в браузере.");
+    }
+    setStatus("Сохранено в браузере");
+    return;
+  }
   await getJSON("/api/docs/" + encodeURIComponent(doc.id) + "/save", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2881,6 +2918,10 @@ async function saveDocument() {
 }
 
 async function exportPdf() {
+  if (published) {
+    setStatus("PDF собирается в локальном редакторе.");
+    return;
+  }
   const button = document.querySelector("#export-pdf");
   if (button) button.disabled = true;
   try {
@@ -2913,6 +2954,17 @@ function pickImage(done) {
   input.addEventListener("change", async () => {
     const file = input.files && input.files[0];
     if (!file) return;
+    if (published) {
+      if (file.size > 1.5 * 1024 * 1024) {
+        setStatus("Картинка больше 1,5 МБ.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result || ""));
+      reader.onerror = () => setStatus("Не удалось прочитать картинку.");
+      reader.readAsDataURL(file);
+      return;
+    }
     const body = new FormData();
     body.append("file", file, file.name);
     try {
