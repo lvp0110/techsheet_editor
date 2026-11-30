@@ -193,6 +193,7 @@ function paint() {
   sheetObservers.forEach((item) => item.disconnect());
   sheetObservers = [];
   const doc = state.doc;
+  const textScroll = document.querySelector("#pane-text")?.scrollTop || 0;
   const nav = document.querySelector("#nav");
   const main = document.querySelector("#main");
   if (!nav || !main) return;
@@ -206,7 +207,14 @@ function paint() {
   const sheetPane = doc.textAvailable ? h("div", { id: "pane-sheet", class: "pane pane-sheet" }) : main;
   const textPane = doc.textAvailable ? h("div", { id: "pane-text", class: "pane pane-text" }) : null;
   if (textPane) {
-    textPane.append(h("p", { class: "pane-name" }, ["Текст"]));
+    textPane.append(h("div", { class: "pane-name pane-tools" }, [
+      h("span", null, ["Текст"]),
+      h("button", {
+        class: "text-btn",
+        type: "button",
+        onclick: () => addSection(pageInView(doc)),
+      }, ["Добавить раздел"]),
+    ]));
     sheetPane.append(sheetToolbar(doc));
     main.append(textPane, sheetPane);
   } else {
@@ -253,7 +261,9 @@ function paint() {
 
   textPane.append(hero(doc));
   doc.pages.forEach((page, index) => {
-    if (doc.pages.length > 1) textPane.append(h("h2", { class: "page-label" }, ["Лист " + (index + 1)]));
+    if (doc.pages.length > 1) {
+      textPane.append(h("h2", { class: "page-label", "data-page": String(page.number) }, ["Лист " + (index + 1)]));
+    }
     if (index > 0 && !state.query) {
       const photos = (page.figures || []).filter((figure) => !isQr(figure));
       photos.forEach((figure) => textPane.append(figureFrame(doc, figure, null, null, page)));
@@ -279,14 +289,22 @@ function paint() {
       if (!sectionMatches(section, state.query)) return;
       textPane.append(sectionCard(doc, section, page));
     });
+    if (!state.query) textPane.append(addSectionBar(page));
   });
   if (state.query && !visible && !textPane.querySelector(".card")) {
     textPane.append(h("p", { class: "miss" }, ["Ничего не найдено."]));
   }
   textPane.append(footBlock(doc));
   watchSections();
+  if (!sectionJump) {
+    const restoreTextScroll = () => {
+      if (textPane.isConnected) textPane.scrollTop = textScroll;
+    };
+    restoreTextScroll();
+    requestAnimationFrame(restoreTextScroll);
+  }
   const focus = document.querySelector("[data-focus='1']");
-  if (focus) focus.focus();
+  if (focus) focus.focus({ preventScroll: true });
 }
 
 function sheetToolbar(doc) {
@@ -796,9 +814,9 @@ function figureFrame(doc, figure, className, onReplace, page) {
 }
 
 function sectionCard(doc, section, page) {
-  const card = h("section", { class: "card", id: section.id });
+  const card = h("section", { class: "card", id: section.id, "data-page": String(page.number) });
   const scope = sectionMembers(page, section);
-  const title = editable("h3", null, () => section.title, (value) => { section.title = value; }, "Название раздела", null, page, null, scope, "sec-" + section.id, section.id);
+  const title = editable("h3", null, () => section.title, (value) => { section.title = value; }, "Название раздела", section._focus ? section : null, page, null, scope, "sec-" + section.id, section.id);
   title.addEventListener("blur", () => {
     const button = document.querySelector(`#nav button[data-target="${section.id}"]`);
     if (button) {
@@ -812,7 +830,17 @@ function sectionCard(doc, section, page) {
   head.append(sectionColumnControl(page, section));
   const move = sectionMoveControl(page, section);
   if (move) head.append(move);
+  if (section.added) {
+    head.append(h("button", {
+      class: "text-btn card-remove",
+      type: "button",
+      onclick: () => removeSection(page, section),
+    }, ["Удалить"]));
+  }
   card.append(head);
+  if (section.added && !(section.title || "").trim() && !(section.blocks || []).length) {
+    card.append(h("p", { class: "card-note" }, ["Пустой раздел. На листе он появится после названия или содержимого."]));
+  }
   section.blocks.forEach((block, index) => {
     if (block.type === "table") card.append(tableBlock(section.id + "-" + index, block, page, scope, section.blocks, index, section));
     else card.append(editableBlock(section.blocks, index, page, scope, section));
@@ -835,6 +863,71 @@ function editableBlock(list, index, page, scope, section) {
     },
   }, ["Удалить"]));
   return wrap;
+}
+
+function addSectionBar(page) {
+  return h("div", { class: "section-add" }, [
+    h("button", {
+      class: "text-btn",
+      type: "button",
+      onclick: () => addSection(page),
+    }, ["Добавить раздел"]),
+  ]);
+}
+
+function addSection(page) {
+  if (!page) return;
+  if (!page.sections) page.sections = [];
+  const section = {
+    id: nextSectionId(page),
+    title: "",
+    blocks: [],
+    column: "left",
+    added: true,
+    _focus: true,
+  };
+  page.sections.push(section);
+  state.scrollSection = section.id;
+  paint();
+  scheduleSave();
+}
+
+function removeSection(page, section) {
+  if (!section.added) return;
+  const index = (page.sections || []).indexOf(section);
+  if (index < 0) return;
+  page.sections.splice(index, 1);
+  paint();
+  scheduleSave();
+}
+
+function nextSectionId(page) {
+  const used = new Set();
+  ((state.doc && state.doc.pages) || []).forEach((item) => {
+    (item.sections || []).forEach((section) => used.add(section.id));
+  });
+  let index = (page.sections || []).length + 1;
+  let id = "p" + page.number + "-n" + index;
+  while (used.has(id)) {
+    index += 1;
+    id = "p" + page.number + "-n" + index;
+  }
+  return id;
+}
+
+function pageInView(doc) {
+  const pages = (doc && doc.pages) || [];
+  if (pages.length < 2) return pages[0] || null;
+  const pane = document.querySelector("#pane-text");
+  if (!pane) return pages[0];
+  const limit = pane.getBoundingClientRect().top + 80;
+  let current = pages[0];
+  pane.querySelectorAll("[data-page]").forEach((node) => {
+    if (node.getBoundingClientRect().top > limit) return;
+    const page = pages.find((item) => String(item.number) === node.dataset.page);
+    if (page) current = page;
+  });
+  return current;
 }
 
 function sectionIconOn(section) {
@@ -1196,6 +1289,7 @@ function labelBindings(doc, index) {
 }
 
 function bindSheet(page, value, hint, scope) {
+  if (scope && scope.added) return [];
   const block = locateSheetBlock(page, value, hint, scope);
   if (!block) return [];
   if (hint) return [{ page, id: block.id, mode: "row", row: hint, originals: hint.slice() }];
@@ -1445,6 +1539,7 @@ function syncRegions(page) {
 }
 
 function sectionMembers(page, section) {
+  if (section && section.added) return { added: true };
   syncRegions(page);
   const region = (page.regions || []).find((item) => item.id === section.id);
   if (!region) return null;
@@ -1465,6 +1560,7 @@ function buildRegions(page) {
     let bestScore = 0;
     let second = 0;
     partLists.forEach((list, index) => {
+      if (sections[index].added) return;
       const score = textScore(text, list);
       if (score > bestScore) {
         second = bestScore;

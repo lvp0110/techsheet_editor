@@ -239,6 +239,13 @@ a { color: var(--accent-dark); }
   text-transform: uppercase;
   color: var(--muted);
 }
+.section-add { margin: 2px 0 18px; }
+.card-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.card-remove { flex: 0 0 auto; align-self: center; }
 .sheet-tools {
   display: flex;
   align-items: center;
