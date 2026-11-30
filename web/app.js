@@ -1,6 +1,8 @@
 const app = document.querySelector("#app");
 const exportSheet = new URLSearchParams(location.search).get("export") === "1";
+const published = window.SITE_STATIC === true;
 if (exportSheet) document.documentElement.classList.add("is-export");
+if (published) document.documentElement.classList.add("is-published");
 
 const state = {
   library: null,
@@ -40,7 +42,7 @@ async function route() {
 async function showHome() {
   state.error = "";
   try {
-    state.library = await getJSON("/api/library");
+    state.library = await getJSON(published ? siteUrl("library.json") : "/api/library");
   } catch (error) {
     state.error = error.message;
   }
@@ -52,14 +54,17 @@ async function openDoc(id) {
   state.sorts = {};
   state.query = "";
   try {
-    state.doc = await getJSON("/api/docs/" + encodeURIComponent(id));
+    const url = published
+      ? siteUrl("data/" + encodeURIComponent(id) + "/document.json")
+      : "/api/docs/" + encodeURIComponent(id);
+    state.doc = await getJSON(url);
     state.mode = "sheet";
     shellFor = null;
   } catch (error) {
     state.doc = null;
     state.error = error.message;
     shellFor = null;
-    state.library = await getJSON("/api/library").catch(() => state.library);
+    if (!published) state.library = await getJSON("/api/library").catch(() => state.library);
   }
   render();
 }
@@ -78,6 +83,25 @@ function render() {
 
 function homeView() {
   const library = state.library || { documents: [], files: [] };
+  if (published) {
+    const root = h("main", { class: "home" }, [
+      h("h1", null, ["Технические листы"]),
+      h("p", { class: "lede" }, [
+        "Откройте лист. Слева содержание и текст, справа собранная страница.",
+      ]),
+    ]);
+    if (state.error) root.append(h("div", { class: "banner" }, [state.error]));
+    root.append(filePanel("Листы", library.documents, (doc) => {
+      return h("div", { class: "row" }, [
+        h("div", null, [
+          h("b", null, [doc.title || doc.sourceName]),
+          h("span", null, [`${doc.sourceName} · ${doc.pageCount} стр.`]),
+        ]),
+        h("a", { class: "btn ghost", href: "#/doc/" + encodeURIComponent(doc.id) }, ["Открыть"]),
+      ]);
+    }, "Пока ничего не собрано."));
+    return root;
+  }
   const root = h("main", { class: "home" }, [
     h("h1", null, ["Интерактив из PDF"]),
     h("p", { class: "lede" }, [
@@ -160,7 +184,7 @@ function shell() {
       paint();
     }
   });
-  const download = h("button", {
+  const download = published ? null : h("button", {
     id: "export-pdf",
     class: "btn",
     type: "button",
@@ -170,7 +194,7 @@ function shell() {
     h("header", { class: "appbar" }, [
       back,
       h("h1", null, [doc.title || doc.sourceName]),
-      h("span", { id: "save-state", class: "save-state" }, ["Сохранено"]),
+      published ? null : h("span", { id: "save-state", class: "save-state" }, ["Сохранено"]),
       h("label", { class: "search" }, [search]),
       download,
     ]),
@@ -2811,9 +2835,19 @@ function marked(text, query) {
   return fragment;
 }
 
+function siteUrl(path) {
+  let href = window.location.href.split("#")[0].split("?")[0];
+  if (href.endsWith("/index.html")) href = href.slice(0, -"index.html".length);
+  if (!href.endsWith("/")) href += "/";
+  return new URL(path, href).href;
+}
+
 function media(doc, src) {
   const clean = String(src || "").split("?")[0];
-  return "/media/" + encodeURIComponent(doc.id) + "/" + clean.split("/").map(encodeURIComponent).join("/");
+  const path = clean.split("/").map(encodeURIComponent).join("/");
+  const id = encodeURIComponent(doc.id);
+  if (published) return siteUrl("data/" + id + "/" + path);
+  return "/media/" + id + "/" + path;
 }
 
 let saveTimer = null;
@@ -2825,6 +2859,7 @@ function setStatus(text) {
 }
 
 function scheduleSave() {
+  if (published) return;
   setStatus("Правки…");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {

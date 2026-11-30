@@ -1120,6 +1120,29 @@ html.is-export .sheet-page {
   box-shadow: none !important;
 }
 
+html.is-published .text-btn,
+html.is-published .edit-bar,
+html.is-published .move-block,
+html.is-published .handle,
+html.is-published .sheet-tools,
+html.is-published .col-grip,
+html.is-published .kicker-tools,
+html.is-published .card-note,
+html.is-published .qr-field > span,
+html.is-published .qr-field input {
+  display: none !important;
+}
+html.is-published [contenteditable="true"] {
+  pointer-events: none;
+  caret-color: transparent;
+  outline: none;
+}
+html.is-published [contenteditable="true"]:hover,
+html.is-published [contenteditable="true"]:focus {
+  outline: none;
+  background: transparent;
+}
+
 @media (max-width: 860px) {
   .layout { grid-template-columns: 170px minmax(0, 1fr); }
   .main.is-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
