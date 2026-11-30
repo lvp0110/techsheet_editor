@@ -45,6 +45,8 @@ class App(BaseHTTPRequestHandler):
             return self._file(BRAND, "image/png")
         if path == "/assets/logo.png":
             return self._file(LOGO, "image/png")
+        if path == "/assets/html2canvas.min.js":
+            return self._file(WEB / "html2canvas.min.js", "text/javascript; charset=utf-8")
         if path == "/api/library":
             return self._json(library())
         if path.startswith("/api/docs/"):

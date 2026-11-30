@@ -17,6 +17,7 @@ const state = {
 
 let shellFor = null;
 let observer = null;
+let sheetObservers = [];
 
 window.addEventListener("hashchange", route);
 route();
@@ -2793,7 +2794,6 @@ function qrImage(href) {
 }
 
 let saveTimer = null;
-let sheetObservers = [];
 
 function setStatus(text) {
   const node = document.querySelector("#save-state");
@@ -2950,9 +2950,211 @@ function decodeBase64(value) {
   return new TextDecoder().decode(bytes);
 }
 
+async function exportPdfInBrowser() {
+  const button = document.querySelector("#export-pdf");
+  if (button) button.disabled = true;
+  const root = document.documentElement;
+  root.classList.add("is-export");
+  try {
+    setStatus("Собираем PDF…");
+    await waitForSheetPaint();
+    const pages = [...document.querySelectorAll(".sheet-page")];
+    if (!pages.length) throw new Error("Лист не собрался.");
+    const shots = [];
+    for (const page of pages) shots.push(await captureSheet(page));
+    downloadBlob(buildSheetPdf(shots), (state.doc.title || "document") + ".pdf");
+    setStatus("PDF готов");
+  } catch (error) {
+    setStatus(error.message || "Не удалось собрать PDF.");
+  } finally {
+    root.classList.remove("is-export");
+    if (button) button.disabled = false;
+  }
+}
+
+async function waitForSheetPaint() {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const pages = document.querySelectorAll(".sheet-page");
+    const images = [...document.querySelectorAll(".sheet-page img")];
+    const pendingBrand = [...document.querySelectorAll(".nav-brand")].some((node) => {
+      return node.style.backgroundImage && !node.style.getPropertyValue("--brand-logo");
+    });
+    if (pages.length && images.every((img) => img.complete) && !pendingBrand && document.fonts.status === "loaded") break;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  await document.fonts.ready;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
+async function captureSheet(node) {
+  node.scrollIntoView({ block: "start", inline: "start" });
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const rect = node.getBoundingClientRect();
+  const links = [...node.querySelectorAll("a[href]")].flatMap((anchor) => {
+    const href = anchor.href || "";
+    if (!/^(https?:|mailto:[^#]|tel:[^#])/i.test(href)) return [];
+    if (/^(mailto:|tel:)$/i.test(href)) return [];
+    const box = anchor.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) return [];
+    return [{
+      href,
+      x: box.left - rect.left,
+      y: box.top - rect.top,
+      w: box.width,
+      h: box.height,
+    }];
+  });
+  const image = await rasterSheet(node, rect.width, rect.height);
+  return {
+    jpeg: image.jpeg,
+    pixelWidth: image.pixelWidth,
+    pixelHeight: image.pixelHeight,
+    width: parseFloat(node.style.width) || node.offsetWidth,
+    height: parseFloat(node.style.height) || node.offsetHeight,
+    cssWidth: rect.width,
+    cssHeight: rect.height,
+    links,
+  };
+}
+
+async function rasterSheet(node, width, height) {
+  const render = await loadHtml2Canvas();
+  const canvas = await render(node, {
+    scale: 2,
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    logging: false,
+    width: Math.ceil(width),
+    height: Math.ceil(height),
+  });
+  const jpeg = await new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Не удалось собрать страницу PDF."));
+    }, "image/jpeg", 0.92);
+  });
+  return {
+    jpeg: new Uint8Array(await jpeg.arrayBuffer()),
+    pixelWidth: canvas.width,
+    pixelHeight: canvas.height,
+  };
+}
+
+function loadHtml2Canvas() {
+  if (typeof html2canvas === "function") return Promise.resolve(html2canvas);
+  const src = published ? siteUrl("assets/html2canvas.min.js") : "/assets/html2canvas.min.js";
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = () => {
+      if (typeof html2canvas === "function") resolve(html2canvas);
+      else reject(new Error("Не удалось подготовить сборку PDF."));
+    };
+    script.onerror = () => reject(new Error("Не удалось подготовить сборку PDF."));
+    document.head.append(script);
+  });
+}
+
+function buildSheetPdf(shots) {
+  const encoder = new TextEncoder();
+  const objects = [null];
+  const add = (parts) => {
+    objects.push(concatBytes(parts.map((part) => typeof part === "string" ? encoder.encode(part) : part)));
+    return objects.length - 1;
+  };
+  let next = 3;
+  const pages = shots.map((shot) => {
+    const imageId = next;
+    next += 1;
+    const contentId = next;
+    next += 1;
+    const pageId = next;
+    next += 1;
+    return { shot, imageId, contentId, pageId };
+  });
+  add(["<< /Type /Catalog /Pages 2 0 R >>"]);
+  add(["<< /Type /Pages /Count " + pages.length + " /Kids [" + pages.map((page) => page.pageId + " 0 R").join(" ") + "] >>"]);
+  pages.forEach((page) => {
+    const shot = page.shot;
+    const content = "q " + pdfNum(shot.width) + " 0 0 " + pdfNum(shot.height) + " 0 0 cm /Im" + page.imageId + " Do Q";
+    const contentBytes = encoder.encode(content);
+    add([
+      "<< /Type /XObject /Subtype /Image /Width " + shot.pixelWidth + " /Height " + shot.pixelHeight
+        + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + shot.jpeg.length + " >>\nstream\n",
+      shot.jpeg,
+      "\nendstream",
+    ]);
+    add(["<< /Length " + contentBytes.length + " >>\nstream\n" + content + "\nendstream"]);
+    const scaleX = shot.width / shot.cssWidth;
+    const scaleY = shot.height / shot.cssHeight;
+    const annots = (shot.links || []).map((link) => {
+      const x1 = link.x * scaleX;
+      const x2 = (link.x + link.w) * scaleX;
+      const y1 = shot.height - (link.y + link.h) * scaleY;
+      const y2 = shot.height - link.y * scaleY;
+      return "<< /Type /Annot /Subtype /Link /Rect [" + [x1, y1, x2, y2].map(pdfNum).join(" ")
+        + "] /Border [0 0 0] /A << /S /URI /URI (" + pdfEscape(link.href) + ") >> >>";
+    }).join(" ");
+    add([
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + pdfNum(shot.width) + " " + pdfNum(shot.height) + "] /Resources << /XObject << /Im"
+        + page.imageId + " " + page.imageId + " 0 R >> >> /Contents " + page.contentId + " 0 R"
+        + (annots ? " /Annots [" + annots + "]" : "") + " >>",
+    ]);
+  });
+  const header = encoder.encode("%PDF-1.4\n");
+  const chunks = [header];
+  const offsets = [0];
+  let cursor = header.length;
+  for (let index = 1; index < objects.length; index += 1) {
+    offsets.push(cursor);
+    const lead = encoder.encode(index + " 0 obj\n");
+    const tail = encoder.encode("\nendobj\n");
+    chunks.push(lead, objects[index], tail);
+    cursor += lead.length + objects[index].length + tail.length;
+  }
+  let xref = "xref\n0 " + objects.length + "\n0000000000 65535 f \n";
+  for (let index = 1; index < objects.length; index += 1) {
+    xref += String(offsets[index]).padStart(10, "0") + " 00000 n \n";
+  }
+  xref += "trailer\n<< /Size " + objects.length + " /Root 1 0 R >>\nstartxref\n" + cursor + "\n%%EOF";
+  chunks.push(encoder.encode(xref));
+  return new Blob(chunks, { type: "application/pdf" });
+}
+
+function concatBytes(parts) {
+  const size = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(size);
+  let offset = 0;
+  parts.forEach((part) => {
+    out.set(part, offset);
+    offset += part.length;
+  });
+  return out;
+}
+
+function pdfNum(value) {
+  return String(Math.round(Number(value) * 100) / 100);
+}
+
+function pdfEscape(value) {
+  return String(value).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function exportPdf() {
   if (published) {
-    setStatus("PDF собирается в локальном редакторе.");
+    await exportPdfInBrowser();
     return;
   }
   const button = document.querySelector("#export-pdf");

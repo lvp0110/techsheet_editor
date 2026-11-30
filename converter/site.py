@@ -44,6 +44,9 @@ def main() -> None:
     shutil.copy2(WEB / "app.css", assets / "app.css")
     shutil.copy2(WEB / "app.js", assets / "app.js")
     shutil.copy2(WEB / "qrcode.js", assets / "qrcode.js")
+    canvas = WEB / "html2canvas.min.js"
+    if canvas.is_file():
+        shutil.copy2(canvas, assets / "html2canvas.min.js")
     for name in ("nav-brand.png", "logo.png"):
         asset = WEB / "template" / name
         if asset.is_file():
