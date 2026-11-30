@@ -1,4 +1,6 @@
 const app = document.querySelector("#app");
+const exportSheet = new URLSearchParams(location.search).get("export") === "1";
+if (exportSheet) document.documentElement.classList.add("is-export");
 
 const state = {
   library: null,
@@ -1612,6 +1614,12 @@ function sheetPage(doc, page) {
   scaler.append(box);
   article.append(scaler);
   const fit = () => {
+    if (exportSheet) {
+      box.style.transform = "none";
+      scaler.style.width = page.width + "px";
+      scaler.style.height = page.height + "px";
+      return;
+    }
     const width = article.clientWidth;
     if (!width) return;
     const scale = Math.min(width / page.width, 1.2);
@@ -2745,6 +2753,7 @@ async function exportPdf() {
   const button = document.querySelector("#export-pdf");
   if (button) button.disabled = true;
   try {
+    setStatus("Собираем PDF…");
     await saveDocument();
     const response = await fetch("/api/docs/" + encodeURIComponent(state.doc.id) + "/export.pdf");
     if (!response.ok) {

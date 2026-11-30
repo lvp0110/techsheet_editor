@@ -10,6 +10,45 @@ FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 FONT_BOLD = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 
 
+def build_sheet_pdf(shots: list, dest: Path) -> None:
+    """Each shot is the rendered sheet: png bytes plus page size in points."""
+    dest = Path(dest)
+    pdf = pymupdf.open()
+    for shot in shots:
+        width = float(shot["width"])
+        height = float(shot["height"])
+        sheet = pdf.new_page(width=width, height=height)
+        sheet.insert_image(sheet.rect, stream=shot["png"], keep_proportion=False)
+        css_w = float(shot.get("cssWidth") or width)
+        css_h = float(shot.get("cssHeight") or height)
+        if css_w <= 0 or css_h <= 0:
+            continue
+        scale_x = width / css_w
+        scale_y = height / css_h
+        for link in shot.get("links") or []:
+            href = str(link.get("href") or "").strip()
+            lowered = href.lower()
+            if not lowered.startswith(("http://", "https://", "mailto:", "tel:")):
+                continue
+            if lowered in {"mailto:", "tel:"}:
+                continue
+            try:
+                x = float(link["x"]) * scale_x
+                y = float(link["y"]) * scale_y
+                w = float(link["w"]) * scale_x
+                h = float(link["h"]) * scale_y
+            except (KeyError, TypeError, ValueError):
+                continue
+            if w < 0.5 or h < 0.5:
+                continue
+            rect = pymupdf.Rect(x, y, x + w, y + h)
+            sheet.insert_link({"kind": pymupdf.LINK_URI, "from": rect, "uri": href})
+    if pdf.page_count == 0:
+        pdf.new_page()
+    pdf.save(dest)
+    pdf.close()
+
+
 def build_pdf(document: dict, doc_dir: Path, dest: Path) -> None:
     doc_dir = Path(doc_dir)
     dest = Path(dest)

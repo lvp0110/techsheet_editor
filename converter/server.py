@@ -14,8 +14,9 @@ from urllib.parse import unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from capture import capture_sheets
 from extract import convert_pdf, document_id
-from publish import build_pdf
+from publish import build_sheet_pdf
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -169,9 +170,11 @@ class App(BaseHTTPRequestHandler):
         if folder is None:
             return self._json({"error": "Документ не найден."}, 404)
         try:
-            document = json.loads((folder / "document.json").read_text(encoding="utf-8"))
+            port = self.server.server_address[1]
+            url = f"http://127.0.0.1:{port}/?export=1#/doc/{doc_id}"
+            shots = capture_sheets(url)
             dest = folder / "export.pdf"
-            build_pdf(document, folder, dest)
+            build_sheet_pdf(shots, dest)
         except Exception as error:
             return self._json({"error": f"Не удалось собрать PDF: {error}"}, 500)
         self._file(dest, "application/pdf")

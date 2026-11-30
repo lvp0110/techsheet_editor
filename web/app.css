@@ -1078,6 +1078,41 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
 .hotspot:hover, .hotspot:focus { outline-color: var(--accent); background: rgba(11, 126, 171, 0.16); }
 .miss { color: var(--muted); padding: 12px 0 20px; }
 
+html.is-export .appbar,
+html.is-export #nav,
+html.is-export .pane-text,
+html.is-export .pane-name,
+html.is-export .sheet-tools,
+html.is-export .sheet-bar,
+html.is-export .handle,
+html.is-export .sheet-scroll,
+html.is-export .col-grip { display: none !important; }
+html.is-export,
+html.is-export body,
+html.is-export .shell,
+html.is-export .layout,
+html.is-export .main,
+html.is-export .main.is-split,
+html.is-export .pane,
+html.is-export .pane-sheet,
+html.is-export .sheet,
+html.is-export .sheet-scale {
+  overflow: visible !important;
+  height: auto !important;
+  max-height: none !important;
+  background: #fff !important;
+  border: 0 !important;
+}
+html.is-export .layout,
+html.is-export .main.is-split { display: block !important; }
+html.is-export .pane { padding: 0 !important; }
+html.is-export .sheet { margin: 0 !important; width: auto !important; }
+html.is-export .sheet-page {
+  position: relative !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
 @media (max-width: 860px) {
   .layout { grid-template-columns: 170px minmax(0, 1fr); }
   .main.is-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
