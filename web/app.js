@@ -1,6 +1,7 @@
 const app = document.querySelector("#app");
 const exportSheet = new URLSearchParams(location.search).get("export") === "1";
 const published = window.SITE_STATIC === true;
+if (published) localStorage.removeItem("github-token");
 if (exportSheet) document.documentElement.classList.add("is-export");
 
 const state = {
@@ -87,7 +88,7 @@ function homeView() {
     const root = h("main", { class: "home" }, [
       h("h1", null, ["Технические листы"]),
       h("p", { class: "lede" }, [
-        "Откройте лист и правьте его слева в «Тексте». Кнопка «Опубликовать» записывает правки на GitHub.",
+        "Откройте лист и правьте его слева в «Тексте». Готовый лист сохраняется кнопкой «В PDF».",
       ]),
     ]);
     if (state.error) root.append(h("div", { class: "banner" }, [state.error]));
@@ -227,12 +228,6 @@ function shell() {
       paint();
     }
   });
-  const publish = published ? h("button", {
-    id: "publish-github",
-    class: "btn",
-    type: "button",
-    onclick: () => publishGitHub(),
-  }, ["Опубликовать"]) : null;
   const download = h("button", {
     id: "export-pdf",
     class: "btn",
@@ -245,7 +240,6 @@ function shell() {
       h("h1", null, [doc.title || doc.sourceName]),
       h("span", { id: "save-state", class: "save-state" }, [published ? "Сохранено в браузере" : "Сохранено"]),
       h("label", { class: "search" }, [search]),
-      publish,
       download,
     ]),
     h("div", { class: "layout" }, [
@@ -2838,7 +2832,7 @@ async function saveDocument() {
     } catch (error) {
       throw new Error("Не удалось сохранить правки в браузере.");
     }
-    setStatus("Сохранено в браузере. На GitHub — кнопкой «Опубликовать».");
+    setStatus("Сохранено в браузере");
     return;
   }
   await getJSON("/api/docs/" + encodeURIComponent(doc.id) + "/save", {
@@ -2847,126 +2841,6 @@ async function saveDocument() {
     body: JSON.stringify(doc),
   });
   setStatus("Сохранено");
-}
-
-async function publishGitHub() {
-  const button = document.querySelector("#publish-github");
-  if (button) button.disabled = true;
-  try {
-    await saveDocument();
-    const token = githubToken();
-    if (!token) return;
-    const doc = state.doc;
-    if (!doc) return;
-    setStatus("Публикуем на GitHub…");
-    const title = doc.title || doc.id;
-    await putRepoFile(token, "docs/data/" + doc.id + "/document.json", JSON.stringify(doc), "Обновить лист " + title);
-    await updatePublishedLibrary(token, doc);
-    setStatus("Опубликовано на GitHub");
-  } catch (error) {
-    setStatus(error.message);
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-function githubToken() {
-  const saved = localStorage.getItem("github-token") || "";
-  if (saved) return saved;
-  const entered = window.prompt("Токен GitHub с правом записи в репозиторий. Он сохранится только в этом браузере.");
-  const token = (entered || "").trim();
-  if (!token) {
-    setStatus("Правки сохранены в браузере");
-    return "";
-  }
-  localStorage.setItem("github-token", token);
-  return token;
-}
-
-async function updatePublishedLibrary(token, doc) {
-  const repo = window.SITE_REPO || {};
-  const url = githubContentsUrl(repo, "docs/library.json");
-  const headers = githubHeaders(token);
-  const current = await fetch(url + "?ref=" + encodeURIComponent(repo.branch || "main"), { headers });
-  if (!current.ok) return;
-  const payload = await current.json();
-  const library = JSON.parse(decodeBase64(payload.content || ""));
-  const pages = (doc.pages || []).length;
-  const item = (library.documents || []).find((entry) => entry.id === doc.id);
-  const title = doc.title || "Технический лист";
-  if (!item) {
-    library.documents = library.documents || [];
-    library.documents.unshift({
-      id: doc.id,
-      title,
-      sourceName: doc.sourceName || "Шаблон",
-      pageCount: pages,
-      textAvailable: doc.textAvailable !== false,
-      created: new Date().toISOString().slice(0, 19),
-    });
-  } else if (item.title === title && item.pageCount === pages) {
-    return;
-  } else {
-    item.title = title;
-    item.pageCount = pages;
-  }
-  await putRepoFile(token, "docs/library.json", JSON.stringify(library), "Обновить список листов");
-}
-
-async function putRepoFile(token, path, text, message) {
-  const repo = window.SITE_REPO || {};
-  if (!repo.owner || !repo.repo) throw new Error("Репозиторий не задан.");
-  const url = githubContentsUrl(repo, path);
-  const headers = githubHeaders(token);
-  const current = await fetch(url + "?ref=" + encodeURIComponent(repo.branch || "main"), { headers });
-  let sha = "";
-  if (current.ok) sha = (await current.json()).sha || "";
-  else if (current.status === 401 || current.status === 403) {
-    localStorage.removeItem("github-token");
-    throw new Error("GitHub не принял токен.");
-  } else if (current.status !== 404) {
-    throw new Error("Не удалось прочитать файл на GitHub.");
-  }
-  const body = { message, content: utf8Base64(text), branch: repo.branch || "main" };
-  if (sha) body.sha = sha;
-  const saved = await fetch(url, { method: "PUT", headers, body: JSON.stringify(body) });
-  if (saved.status === 401 || saved.status === 403) {
-    localStorage.removeItem("github-token");
-    throw new Error("GitHub не принял токен.");
-  }
-  if (!saved.ok) {
-    const data = await saved.json().catch(() => ({}));
-    throw new Error(data.message || "Не удалось опубликовать правки.");
-  }
-}
-
-function githubContentsUrl(repo, path) {
-  const encoded = path.split("/").map(encodeURIComponent).join("/");
-  return "https://api.github.com/repos/" + repo.owner + "/" + repo.repo + "/contents/" + encoded;
-}
-
-function githubHeaders(token) {
-  return {
-    Authorization: "Bearer " + token,
-    Accept: "application/vnd.github+json",
-    "Content-Type": "application/json",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-}
-
-function utf8Base64(text) {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  }
-  return btoa(binary);
-}
-
-function decodeBase64(value) {
-  const binary = atob(String(value).replace(/\s/g, ""));
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
 }
 
 async function exportPdfInBrowser() {
