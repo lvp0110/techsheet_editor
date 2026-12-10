@@ -505,8 +505,8 @@ a { color: var(--accent-dark); }
 }
 .kicker-tools {
   display: flex;
-  flex-direction: row;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
 }
 .kicker-ctrl {
@@ -785,12 +785,45 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
 }
 .sheet-head {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 14px;
+  display: flex;
+  flex-wrap: wrap;
   align-items: start;
 }
 .sheet-head.is-on { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.head-left,
+.head-right {
+  min-width: 0;
+}
+.head-left {
+  width: var(--head-split, 50%);
+  flex: 0 0 var(--head-split, 50%);
+  padding-right: 7px;
+}
+.head-right {
+  flex: 1 1 auto;
+  padding-top: 6px;
+  padding-left: 7px;
+}
+.head-right:has(.sheet-docblock) {
+  padding-top: 28px;
+}
+.head-gutter {
+  width: 10px;
+  margin: 0 -5px;
+  flex: 0 0 10px;
+  align-self: stretch;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.sheet-head:hover > .handle-head-h,
+.sheet-head.is-on > .handle-head-h { display: block; z-index: 3; }
+.handle-head-h {
+  left: 50%;
+  bottom: -5px;
+  margin-left: -4.5px;
+  cursor: ns-resize;
+}
 .logo-resize {
   position: relative;
   display: inline-block;
@@ -841,8 +874,20 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
   line-height: 1.25;
   max-width: 38em;
 }
-.head-right { padding-top: 6px; }
-.sheet-docname { margin: 0 0 6px; font-size: 9px; line-height: 1.2; }
+.sheet-docblock {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  right: 0;
+  padding-left: 7px;
+  box-sizing: border-box;
+  z-index: 1;
+}
+.sheet-docname {
+  margin: 0 0 6px;
+  font-size: 9px;
+  line-height: 1.2;
+}
 .sheet-rule { display: block; height: 2px; margin: 0 0 6px; background: #00ade5; }
 .hero-frame {
   position: relative;
@@ -865,7 +910,11 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
   align-items: center;
   justify-content: center;
 }
-.sheet-banner { grid-column: 1 / -1; margin-top: 10px; }
+.sheet-banner {
+  flex: 0 0 100%;
+  width: 100%;
+  margin-top: 10px;
+}
 .sheet-main {
   flex: 1;
   min-height: 0;

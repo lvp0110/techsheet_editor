@@ -865,8 +865,15 @@ function kickerStyle(doc, index) {
     setLabelStyle(doc, index, { weight: Number(weight.value) });
   });
   tools.append(
-    h("label", { class: "kicker-ctrl" }, [size, h("span", null, ["px"])]),
-    h("label", { class: "kicker-ctrl" }, [weight]),
+    h("label", { class: "kicker-ctrl" }, [
+      h("span", null, ["Размер текста"]),
+      size,
+      h("span", null, ["px"]),
+    ]),
+    h("label", { class: "kicker-ctrl" }, [
+      h("span", null, ["Жирность текста"]),
+      weight,
+    ]),
   );
   return tools;
 }
@@ -2101,6 +2108,8 @@ function sheetBody(doc, page, navW) {
 
 function sheetHead(doc, page) {
   const head = h("header", { class: "sheet-head" });
+  const split = headSplit(doc);
+  head.style.setProperty("--head-split", (split * 100) + "%");
   const left = h("div", { class: "head-left" });
   if (doc.logo) left.append(logoFrame(doc, page));
   else left.append(emptyLogoFrame(doc));
@@ -2120,17 +2129,79 @@ function sheetHead(doc, page) {
   page.lead.forEach((block, index) => left.append(renderLead(page, block, index)));
   const right = h("div", { class: "head-right" });
   const slots = metaSlots(doc);
-  if (slots.name >= 0) right.append(h("p", { class: "sheet-docname", "data-bind": "meta-" + slots.name }, [doc.meta[slots.name]]));
   const figure = heroFigure(page);
   const wide = figure && figure.w > page.width * 0.62;
-  if (!wide) right.append(h("i", { class: "sheet-rule" }));
+  if (slots.name >= 0) {
+    const docBlock = h("div", { class: "sheet-docblock" }, [
+      h("p", { class: "sheet-docname", "data-bind": "meta-" + slots.name }, [doc.meta[slots.name]]),
+      h("i", { class: "sheet-rule" }),
+    ]);
+    right.append(docBlock);
+  } else if (!wide) {
+    right.append(h("i", { class: "sheet-rule" }));
+  }
   if (figure && !wide) right.append(heroFrame(doc, page, figure, false));
-  head.append(left, right);
+  head.append(left, headGutter(doc, head), right);
   if (figure && wide) {
     head.classList.add("is-banner");
     head.append(heroFrame(doc, page, figure, true));
   }
+  addHeadHeightHandle(head, page);
+  applyHeadBox(doc, head);
   return head;
+}
+
+function headSplit(doc) {
+  const value = Number(doc.headSplit);
+  return Number.isFinite(value) ? clamp(value, 0.24, 0.76) : 0.5;
+}
+
+function headGutter(doc, head) {
+  const gutter = h("div", { class: "head-gutter", title: "Ширина колонок шапки" });
+  gutter.addEventListener("pointerdown", (event) => {
+    const bounds = head.getBoundingClientRect();
+    head.classList.add("is-on");
+    trackPointer(event, (ev) => {
+      const ratio = clamp((ev.clientX - bounds.left) / bounds.width, 0.24, 0.76);
+      doc.headSplit = ratio;
+      applyHeadBox(doc);
+    }, () => {
+      head.classList.remove("is-on");
+      scheduleSave();
+    });
+  });
+  return gutter;
+}
+
+function addHeadHeightHandle(head, page) {
+  const height = h("i", { class: "handle handle-head-h", title: "Высота шапки" });
+  height.addEventListener("pointerdown", (event) => resizeHeadHeight(event, head, page));
+  head.append(height);
+}
+
+function resizeHeadHeight(event, head, page) {
+  const doc = state.doc;
+  const sheet = head.closest(".sheet-page");
+  const scale = pageScale(sheet, page);
+  const start = { y: event.clientY, h: head.offsetHeight };
+  head.classList.add("is-on");
+  trackPointer(event, (ev) => {
+    const dy = (ev.clientY - start.y) * scale.y;
+    doc.headH = clamp(Math.round(start.h + dy), 48, Math.round(page.height * 0.55));
+    applyHeadBox(doc);
+  }, () => {
+    head.classList.remove("is-on");
+    scheduleSave();
+  });
+}
+
+function applyHeadBox(doc, root) {
+  const split = headSplit(doc);
+  const nodes = root ? [root] : [...document.querySelectorAll(".sheet-head")];
+  nodes.forEach((head) => {
+    head.style.minHeight = doc.headH ? doc.headH + "px" : "";
+    head.style.setProperty("--head-split", (split * 100) + "%");
+  });
 }
 
 function emptyLogoFrame(doc) {
