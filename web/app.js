@@ -344,28 +344,9 @@ function paint() {
     if (doc.pages.length > 1) {
       textPane.append(h("h2", { class: "page-label", "data-page": String(page.number) }, ["Лист " + (index + 1)]));
     }
-    if (index > 0 && !state.query) {
-      const photos = (page.figures || []).filter((figure) => !isQr(figure));
-      photos.forEach((figure) => {
-        textPane.append(figure.src ? figureFrame(doc, figure, null, null, page) : heroSlotButton(page, figure));
-      });
-      if (!photos.length) {
-        textPane.append(h("button", {
-          class: "text-btn",
-          type: "button",
-          onclick: () => pickImage((src) => {
-            page.figures.push({ src, x: 340, y: 66, w: 250, h: 160 });
-            paint();
-            scheduleSave();
-          }),
-        }, ["Изображение в шапку"]));
-      }
-    }
-    if (!state.query || leadMatches(page, state.query)) {
-      if (index > 0) {
-        page.lead.forEach((block, leadIndex) => textPane.append(editableBlock(page.lead, leadIndex, page)));
-        textPane.append(addBar(page.lead));
-      }
+    if (index > 0) {
+      const head = continuedHeadBlock(doc, page);
+      if (head) textPane.append(head);
     }
     page.sections.forEach((section) => {
       if (!sectionMatches(section, state.query)) return;
@@ -595,7 +576,7 @@ function headBlock(doc, page) {
   const tuIndexes = order.filter((index) => isTu(doc.meta[index]));
   tuIndexes.forEach((index, position) => block.append(tuField(doc, index, position === tuIndexes.length - 1)));
   if (page && (!state.query || leadMatches(page, state.query))) {
-    page.lead.forEach((item, index) => block.append(editableBlock(page.lead, index, page)));
+    page.lead.forEach((item, index) => block.append(leadEditor(page, item, index)));
     block.append(addBar(page.lead));
   }
   const tail = h("div", { class: "head-tail" });
@@ -623,6 +604,32 @@ function headBlock(doc, page) {
   }
   if (tail.childElementCount) block.append(tail);
   return block;
+}
+
+function continuedHeadBlock(doc, page) {
+  const showImage = !state.query;
+  const showLead = !state.query || leadMatches(page, state.query);
+  if (!showImage && !showLead) return null;
+  const block = h("section", { class: "head-block" });
+  if (showImage) {
+    const photos = (page.figures || []).filter((figure) => !isQr(figure));
+    photos.forEach((figure) => {
+      block.append(figure.src ? figureFrame(doc, figure, null, null, page) : heroSlotButton(page, figure));
+    });
+    if (!photos.length) block.append(heroSlotButton(page));
+  }
+  if (showLead) {
+    page.lead.forEach((item, index) => block.append(leadEditor(page, item, index)));
+    if (!state.query) block.append(addBar(page.lead));
+  }
+  return block.childElementCount ? block : null;
+}
+
+function leadEditor(page, block, index) {
+  if (block.type === "table") {
+    return tableBlock(`p${page.number}-lead-${index}`, block, page, null, page.lead, index, { id: "head" });
+  }
+  return editableBlock(page.lead, index, page);
 }
 
 function isTu(value) {
@@ -2219,13 +2226,19 @@ function sheetHead(doc, page) {
     if (doc.template && !number) props["data-placeholder"] = "ТУ";
     left.append(h("p", props, [number ? tuLabel(item) : ""]));
   });
-  if (!continued) page.lead.forEach((block, index) => left.append(renderLead(page, block, index)));
+  if (!continued) {
+    page.lead.forEach((block, index) => {
+      const node = renderLead(doc, page, block, index);
+      if (node) left.append(node);
+    });
+  }
   const right = h("div", { class: "head-right" });
   const slots = metaSlots(doc);
   const figure = heroFigure(page);
   const hasImage = !!(figure && figure.src);
   const wide = !continued && figure && figure.w > page.width * 0.62;
   const banner = (continued && hasImage) || wide;
+  const leadBlocks = continued ? (page.lead || []) : [];
   if (slots.name >= 0) {
     const docBlock = h("div", { class: "sheet-docblock" }, [
       h("p", { class: "sheet-docname", "data-bind": "meta-" + slots.name }, [doc.meta[slots.name]]),
@@ -2240,6 +2253,17 @@ function sheetHead(doc, page) {
   if (banner) {
     head.classList.add("is-banner");
     head.append(heroFrame(doc, page, figure, true));
+  }
+  if (leadBlocks.length) {
+    const lead = h("div", { class: "head-lead" });
+    leadBlocks.forEach((block, index) => {
+      const node = renderLead(doc, page, block, index);
+      if (node) lead.append(node);
+    });
+    if (lead.childElementCount) {
+      head.classList.add("has-lead");
+      head.append(lead);
+    }
   }
   addHeadHeightHandle(head, page);
   applyHeadBox(doc, head);
@@ -2294,7 +2318,9 @@ function applyHeadBox(doc, root) {
   const split = headSplit(doc);
   const nodes = root ? [root] : [...document.querySelectorAll(".sheet-head")];
   nodes.forEach((head) => {
-    const compact = head.classList.contains("is-continued") && !head.classList.contains("is-banner");
+    const compact = head.classList.contains("is-continued")
+      && !head.classList.contains("is-banner")
+      && !head.classList.contains("has-lead");
     head.style.minHeight = !compact && doc.headH ? doc.headH + "px" : "";
     head.style.setProperty("--head-split", (split * 100) + "%");
   });
@@ -2422,13 +2448,22 @@ function heroFigure(page) {
   return (page.figures || []).filter((figure) => !isQr(figure)).sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
 }
 
-function renderLead(page, block, index) {
+function renderLead(doc, page, block, index) {
+  const key = `p${page.number}-lead-${index}`;
   if (block.type === "list") {
     return h("ul", { class: "sheet-lead" }, (block.items || []).map((item, itemIndex) => h("li", {
-      "data-bind": `p${page.number}-lead-${index}-${itemIndex}`,
+      "data-bind": `${key}-${itemIndex}`,
     }, [item])));
   }
-  return h("p", { class: "sheet-lead", "data-bind": `p${page.number}-lead-${index}` }, [block.text || ""]);
+  if (block.type === "image") {
+    if (!block.src) return null;
+    return h("img", { class: "sheet-inline", src: media(doc, block.src), alt: "" });
+  }
+  if (block.type === "table") return sheetTable({ id: `p${page.number}-lead` }, index, block);
+  const className = block.type === "note" ? "sheet-lead is-note"
+    : block.type === "warning" ? "sheet-lead is-warn"
+      : "sheet-lead";
+  return h("p", { class: className, "data-bind": key }, [block.text || ""]);
 }
 
 function sheetMain(doc, page, navW) {
