@@ -765,10 +765,34 @@ function navBrandField(doc) {
 
 function kickerRow(doc, page) {
   const row = h("div", { class: "kicker" });
+  const fieldGrown = (field) => {
+    if (String(field.innerText || "").includes("\n")) return true;
+    return field.scrollWidth > field.clientWidth + 1
+      || field.scrollHeight > field.clientHeight + 1;
+  };
+  const syncStack = () => {
+    const byNewline = (doc.labels || []).some((label) => String(label || "").includes("\n"));
+    if (byNewline) {
+      row.classList.add("is-stack");
+      return;
+    }
+    requestAnimationFrame(() => {
+      const fields = [...row.querySelectorAll(".kicker-field")];
+      if (!fields.length) return;
+      if (!row.classList.contains("is-stack")) {
+        row.classList.toggle("is-stack", fields.some(fieldGrown));
+        return;
+      }
+      row.classList.remove("is-stack");
+      requestAnimationFrame(() => {
+        if (fields.some(fieldGrown)) row.classList.add("is-stack");
+      });
+    });
+  };
   doc.labels.forEach((label, index) => {
     const tone = labelTone(doc, index);
     const field = editable(
-      "span",
+      "div",
       "kicker-field",
       () => doc.labels[index],
       (value) => { doc.labels[index] = value; },
@@ -779,16 +803,18 @@ function kickerRow(doc, page) {
       null,
       "label-" + index,
       index < 2 ? "nav" : null,
+      true,
     );
     field.style.background = tone.bg;
     field.style.color = tone.color;
     field.style.fontWeight = tone.bold ? "700" : "400";
-    if (lightColor(tone.bg)) field.style.borderColor = "#c5ced4";
-    else field.classList.add("is-on-dark");
+    if (!lightColor(tone.bg)) field.classList.add("is-on-dark");
+    field.addEventListener("input", syncStack);
     const item = h("div", { class: "kicker-item" });
     item.append(field, kickerStyle(doc, index));
     row.append(item);
   });
+  syncStack();
   return row;
 }
 
@@ -1341,7 +1367,7 @@ function addBar(list) {
   ]);
 }
 
-function editable(tag, className, get, set, placeholder, block, page, targets, scope, bind, mark) {
+function editable(tag, className, get, set, placeholder, block, page, targets, scope, bind, mark, multiline) {
   const props = { class: className, contenteditable: "true", spellcheck: "true" };
   if (placeholder) props["data-placeholder"] = placeholder;
   if (block && block._focus) {
@@ -1350,27 +1376,51 @@ function editable(tag, className, get, set, placeholder, block, page, targets, s
   }
   const bindings = targets || bindSheet(page, get(), null, scope);
   const node = h(tag, props);
-  node.textContent = get() || "";
+  const readValue = () => (multiline ? normalizeLines(node.innerText) : node.textContent);
+  const writeValue = (value) => {
+    if (multiline) node.innerText = value || "";
+    else node.textContent = value || "";
+  };
+  writeValue(get() || "");
   node.addEventListener("focus", () => {
     highlightSheet(mark);
   });
+  if (multiline) {
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      document.execCommand("insertLineBreak");
+    });
+  }
   node.addEventListener("input", () => {
     const previous = get();
-    set(node.textContent);
-    writeSheet(bindings, previous, node.textContent);
-    reflectSheet(bind, node.textContent);
+    const value = readValue();
+    set(value);
+    writeSheet(bindings, previous, value);
+    reflectSheet(bind, value);
     scheduleSave();
   });
   node.addEventListener("blur", () => {
     const previous = get();
-    const value = node.textContent.replace(/\s+/g, " ").trim();
-    node.textContent = value;
+    const value = multiline
+      ? normalizeLines(node.innerText)
+      : node.textContent.replace(/\s+/g, " ").trim();
+    writeValue(value);
     set(value);
     writeSheet(bindings, previous, value);
     reflectSheet(bind, value);
     scheduleSave();
   });
   return node;
+}
+
+function normalizeLines(text) {
+  return String(text || "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/^\n+|\n+$/g, "");
 }
 
 function tableBlock(key, table, page, scope, list, index, section) {
