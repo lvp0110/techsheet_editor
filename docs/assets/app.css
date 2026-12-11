@@ -959,6 +959,14 @@ mark { background: #ffe08a; color: inherit; padding: 0 2px; border-radius: 3px; 
   width: 100%;
   margin-top: 10px;
 }
+.sheet-head.is-continued .sheet-banner {
+  margin-top: 12px;
+  max-width: 100%;
+}
+.sheet-head.is-continued .sheet-banner.is-sized {
+  width: 100% !important;
+  max-width: 100%;
+}
 .sheet-main {
   flex: 1;
   min-height: 0;

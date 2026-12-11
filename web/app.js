@@ -262,6 +262,17 @@ function paint() {
   sheetObservers = [];
   const doc = state.doc;
   const textScroll = document.querySelector("#pane-text")?.scrollTop || 0;
+  const sheetPaneEl = document.querySelector("#pane-sheet");
+  const sheetScroll = {
+    top: sheetPaneEl?.scrollTop || 0,
+    left: sheetPaneEl?.scrollLeft || 0,
+  };
+  const colScrolls = {};
+  sheetPaneEl?.querySelectorAll(".sheet").forEach((sheet) => {
+    sheet.querySelectorAll(".sheet-col-body").forEach((body, index) => {
+      colScrolls[sheet.id + ":" + index] = body.scrollTop;
+    });
+  });
   const nav = document.querySelector("#nav");
   const main = document.querySelector("#main");
   if (!nav || !main) return;
@@ -373,6 +384,22 @@ function paint() {
     };
     restoreTextScroll();
     requestAnimationFrame(restoreTextScroll);
+  }
+  if (!jump) {
+    const restoreSheetScroll = () => {
+      if (!sheetPane.isConnected) return;
+      sheetPane.scrollTop = sheetScroll.top;
+      sheetPane.scrollLeft = sheetScroll.left;
+      Object.keys(colScrolls).forEach((key) => {
+        const sep = key.lastIndexOf(":");
+        const id = key.slice(0, sep);
+        const index = Number(key.slice(sep + 1));
+        const bodies = document.querySelectorAll("#" + CSS.escape(id) + " .sheet-col-body");
+        if (bodies[index]) bodies[index].scrollTop = colScrolls[key];
+      });
+    };
+    restoreSheetScroll();
+    requestAnimationFrame(restoreSheetScroll);
   }
   const focus = document.querySelector("[data-focus='1']");
   if (focus) focus.focus({ preventScroll: true });
@@ -1040,6 +1067,21 @@ function figureFrame(doc, figure, className, onReplace, page) {
       scheduleSave();
     }),
   }, ["Заменить"]));
+  if (page && className !== "logo" && (doc.pages || []).indexOf(page) > 0) {
+    fig.append(h("button", {
+      class: "text-btn",
+      type: "button",
+      onclick: () => {
+        const previous = figure.src;
+        figure.src = "";
+        delete figure.displayW;
+        delete figure.displayH;
+        syncSheetImage(page, previous, "");
+        paint();
+        scheduleSave();
+      },
+    }, ["Удалить"]));
+  }
   return fig;
 }
 
@@ -1130,7 +1172,6 @@ function addSection(page) {
     _focus: true,
   };
   page.sections.push(section);
-  state.scrollSection = section.id;
   paint();
   scheduleSave();
 }
@@ -2160,6 +2201,8 @@ function sheetHead(doc, page) {
   const head = h("header", { class: "sheet-head" });
   const split = headSplit(doc);
   head.style.setProperty("--head-split", (split * 100) + "%");
+  const continued = (doc.pages || []).indexOf(page) > 0;
+  if (continued) head.classList.add("is-continued");
   const left = h("div", { class: "head-left" });
   if (doc.logo) left.append(logoFrame(doc, page));
   else left.append(emptyLogoFrame(doc));
@@ -2176,23 +2219,25 @@ function sheetHead(doc, page) {
     if (doc.template && !number) props["data-placeholder"] = "ТУ";
     left.append(h("p", props, [number ? tuLabel(item) : ""]));
   });
-  page.lead.forEach((block, index) => left.append(renderLead(page, block, index)));
+  if (!continued) page.lead.forEach((block, index) => left.append(renderLead(page, block, index)));
   const right = h("div", { class: "head-right" });
   const slots = metaSlots(doc);
   const figure = heroFigure(page);
-  const wide = figure && figure.w > page.width * 0.62;
+  const hasImage = !!(figure && figure.src);
+  const wide = !continued && figure && figure.w > page.width * 0.62;
+  const banner = (continued && hasImage) || wide;
   if (slots.name >= 0) {
     const docBlock = h("div", { class: "sheet-docblock" }, [
       h("p", { class: "sheet-docname", "data-bind": "meta-" + slots.name }, [doc.meta[slots.name]]),
       h("i", { class: "sheet-rule" }),
     ]);
     right.append(docBlock);
-  } else if (!wide) {
+  } else if (!banner) {
     right.append(h("i", { class: "sheet-rule" }));
   }
-  if (figure && !wide) right.append(heroFrame(doc, page, figure, false));
+  if (figure && !continued && !wide) right.append(heroFrame(doc, page, figure, false));
   head.append(left, headGutter(doc, head), right);
-  if (figure && wide) {
+  if (banner) {
     head.classList.add("is-banner");
     head.append(heroFrame(doc, page, figure, true));
   }
@@ -2249,7 +2294,8 @@ function applyHeadBox(doc, root) {
   const split = headSplit(doc);
   const nodes = root ? [root] : [...document.querySelectorAll(".sheet-head")];
   nodes.forEach((head) => {
-    head.style.minHeight = doc.headH ? doc.headH + "px" : "";
+    const compact = head.classList.contains("is-continued") && !head.classList.contains("is-banner");
+    head.style.minHeight = !compact && doc.headH ? doc.headH + "px" : "";
     head.style.setProperty("--head-split", (split * 100) + "%");
   });
 }
