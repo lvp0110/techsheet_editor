@@ -264,7 +264,16 @@ a { color: var(--accent-dark); }
 }
 .hero { margin-bottom: 22px; }
 .logo { height: 42px; width: auto; }
-.logo-frame { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.logo-frame { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.logo-frame .figure-actions {
+  position: static;
+  opacity: 1;
+}
+.logo-frame .figure-actions .text-btn {
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+}
 [contenteditable="true"] {
   outline: 1px dashed transparent;
   border-radius: 6px;
@@ -446,16 +455,25 @@ a { color: var(--accent-dark); }
   color: var(--ink);
 }
 .figure { position: relative; }
-.figure .text-btn {
+.figure-actions {
   position: absolute;
   right: 10px;
   bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.figure:hover .figure-actions,
+.figure:focus-within .figure-actions { opacity: 1; }
+.figure-actions .text-btn {
   background: white;
   border-radius: 999px;
   padding: 6px 10px;
-  opacity: 0;
+  box-shadow: 0 4px 14px rgba(18, 42, 56, 0.12);
 }
-.figure:hover .text-btn { opacity: 1; }
 .save-state { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .paper {
   width: min(100%, 210mm);
@@ -1292,4 +1310,128 @@ html.is-export .sheet-page {
   .main.is-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .appbar { flex-wrap: wrap; }
   .search input { width: 100%; }
+}
+
+.image-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(12, 51, 72, 0.46);
+}
+.image-editor-panel {
+  width: min(920px, 100%);
+  max-height: min(92vh, 900px);
+  overflow: auto;
+  background: var(--card);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 18px 18px 16px;
+}
+.image-editor-head h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.image-editor-head p {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.image-editor-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 280px;
+  max-height: min(58vh, 560px);
+  background: #d9e4ea;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.image-editor-preview {
+  display: block;
+  max-width: 100%;
+  max-height: min(58vh, 560px);
+  width: auto;
+  height: auto;
+  user-select: none;
+  pointer-events: none;
+}
+.image-editor-crop {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 9999px rgba(12, 51, 72, 0.45);
+  cursor: move;
+  touch-action: none;
+}
+.image-editor-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #fff;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+.image-editor-handle.handle-nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.image-editor-handle.handle-ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.image-editor-handle.handle-sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.image-editor-handle.handle-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.image-editor-handle.handle-n { left: 50%; top: -6px; margin-left: -6px; cursor: ns-resize; }
+.image-editor-handle.handle-s { left: 50%; bottom: -6px; margin-left: -6px; cursor: ns-resize; }
+.image-editor-handle.handle-w { left: -6px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+.image-editor-handle.handle-e { right: -6px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+.image-editor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  align-items: end;
+  margin-top: 14px;
+}
+.image-editor-controls label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.image-editor-input {
+  width: 110px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: white;
+  font: inherit;
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.image-editor-lock {
+  display: inline-flex !important;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 8px;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 14px !important;
+  color: var(--ink) !important;
+  padding-bottom: 8px;
+}
+.image-editor-meta {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.image-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
 }

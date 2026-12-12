@@ -1060,22 +1060,31 @@ function figureFrame(doc, figure, className, onReplace, page) {
   const fig = h("figure", { class: className === "logo" ? "logo-frame" : "figure" }, [
     h("img", { class: className || "", src: media(doc, figure.src), alt: "" }),
   ]);
-  fig.append(h("button", {
+  const applySrc = (src) => {
+    const previous = figure.src;
+    if (onReplace) onReplace(src);
+    else {
+      figure.src = src;
+      delete figure.displayW;
+      delete figure.displayH;
+      if (page) syncSheetImage(page, previous, src);
+    }
+    paint();
+    scheduleSave();
+  };
+  const actions = h("div", { class: "figure-actions" });
+  actions.append(h("button", {
     class: "text-btn",
     type: "button",
-    onclick: () => pickImage((src) => {
-      const previous = figure.src;
-      if (onReplace) onReplace(src);
-      else {
-        figure.src = src;
-        if (page) syncSheetImage(page, previous, src);
-      }
-      paint();
-      scheduleSave();
-    }),
+    onclick: () => openImageEditor(figure.src, applySrc),
+  }, ["Изменить"]));
+  actions.append(h("button", {
+    class: "text-btn",
+    type: "button",
+    onclick: () => pickImage(applySrc),
   }, ["Заменить"]));
   if (page && className !== "logo" && (doc.pages || []).indexOf(page) > 0) {
-    fig.append(h("button", {
+    actions.append(h("button", {
       class: "text-btn",
       type: "button",
       onclick: () => {
@@ -1089,6 +1098,7 @@ function figureFrame(doc, figure, className, onReplace, page) {
       },
     }, ["Удалить"]));
   }
+  fig.append(actions);
   return fig;
 }
 
@@ -3286,30 +3296,287 @@ function pickImage(done) {
   input.addEventListener("change", async () => {
     const file = input.files && input.files[0];
     if (!file) return;
-    if (published) {
-      if (file.size > 1.5 * 1024 * 1024) {
-        setStatus("Картинка больше 1,5 МБ.");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => done(String(reader.result || ""));
-      reader.onerror = () => setStatus("Не удалось прочитать картинку.");
-      reader.readAsDataURL(file);
-      return;
-    }
-    const body = new FormData();
-    body.append("file", file, file.name);
     try {
-      const result = await getJSON("/api/docs/" + encodeURIComponent(state.doc.id) + "/image", {
-        method: "POST",
-        body,
-      });
-      done(result.src);
+      done(await storeImageFile(file));
     } catch (error) {
       setStatus(error.message);
     }
   });
   input.click();
+}
+
+async function storeImageFile(file) {
+  if (published) {
+    if (file.size > 1.5 * 1024 * 1024) throw new Error("Картинка больше 1,5 МБ.");
+    return await readFileDataUrl(file);
+  }
+  const body = new FormData();
+  body.append("file", file, file.name || "edit.png");
+  const result = await getJSON("/api/docs/" + encodeURIComponent(state.doc.id) + "/image", {
+    method: "POST",
+    body,
+  });
+  return result.src;
+}
+
+function readFileDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Не удалось прочитать картинку."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Не удалось открыть картинку."));
+    image.src = src;
+  });
+}
+
+function openImageEditor(src, done) {
+  if (!src || document.querySelector(".image-editor")) return;
+  const overlay = h("div", {
+    class: "image-editor",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Редактирование картинки",
+  });
+  const panel = h("div", { class: "image-editor-panel" });
+  const stage = h("div", { class: "image-editor-stage" });
+  const preview = h("img", { class: "image-editor-preview", alt: "" });
+  const box = h("div", { class: "image-editor-crop", tabindex: "0" });
+  ["nw", "n", "ne", "e", "se", "s", "sw", "w"].forEach((corner) => {
+    box.append(h("i", { class: "image-editor-handle handle-" + corner, "data-handle": corner }));
+  });
+  stage.append(preview, box);
+
+  const widthInput = h("input", {
+    class: "image-editor-input",
+    type: "number",
+    min: "16",
+    step: "1",
+    "aria-label": "Ширина результата",
+  });
+  const heightInput = h("input", {
+    class: "image-editor-input",
+    type: "number",
+    min: "16",
+    step: "1",
+    "aria-label": "Высота результата",
+  });
+  const lock = h("input", {
+    type: "checkbox",
+    checked: "checked",
+    "aria-label": "Сохранять пропорции",
+  });
+  const meta = h("p", { class: "image-editor-meta" }, ["Загрузка…"]);
+  const applyBtn = h("button", { class: "btn", type: "button", disabled: "disabled" }, ["Применить"]);
+  const cancelBtn = h("button", { class: "btn ghost", type: "button" }, ["Отмена"]);
+  const resetBtn = h("button", { class: "btn ghost", type: "button", disabled: "disabled" }, ["Сбросить"]);
+
+  panel.append(
+    h("header", { class: "image-editor-head" }, [
+      h("h2", null, ["Картинка"]),
+      h("p", null, ["Обрежьте область и задайте размер результата."]),
+    ]),
+    stage,
+    h("div", { class: "image-editor-controls" }, [
+      h("label", null, ["Ширина", widthInput]),
+      h("label", null, ["Высота", heightInput]),
+      h("label", { class: "image-editor-lock" }, [lock, "Пропорции"]),
+    ]),
+    meta,
+    h("div", { class: "image-editor-actions" }, [cancelBtn, resetBtn, applyBtn]),
+  );
+  overlay.append(panel);
+  document.body.append(overlay);
+
+  const stateEdit = {
+    naturalW: 0,
+    naturalH: 0,
+    crop: { x: 0, y: 0, w: 0, h: 0 },
+    ratio: 1,
+    ready: false,
+    busy: false,
+  };
+  const resizeObserver = new ResizeObserver(() => paintCrop());
+
+  const close = () => {
+    resizeObserver.disconnect();
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (event) => {
+    if (event.key === "Escape") close();
+  };
+  document.addEventListener("keydown", onKey);
+  cancelBtn.onclick = close;
+  overlay.addEventListener("pointerdown", (event) => {
+    if (event.target === overlay) close();
+  });
+
+  const viewRect = () => {
+    const rect = preview.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    return {
+      left: rect.left - stageRect.left,
+      top: rect.top - stageRect.top,
+      width: rect.width,
+      height: rect.height,
+      scaleX: stateEdit.naturalW / Math.max(rect.width, 1),
+      scaleY: stateEdit.naturalH / Math.max(rect.height, 1),
+    };
+  };
+
+  const paintCrop = () => {
+    if (!stateEdit.ready) return;
+    const view = viewRect();
+    const left = view.left + stateEdit.crop.x / view.scaleX;
+    const top = view.top + stateEdit.crop.y / view.scaleY;
+    const width = stateEdit.crop.w / view.scaleX;
+    const height = stateEdit.crop.h / view.scaleY;
+    box.style.left = left + "px";
+    box.style.top = top + "px";
+    box.style.width = width + "px";
+    box.style.height = height + "px";
+    meta.textContent = Math.round(stateEdit.crop.w) + " × " + Math.round(stateEdit.crop.h) + " → "
+      + Math.round(Number(widthInput.value) || 0) + " × " + Math.round(Number(heightInput.value) || 0);
+  };
+
+  const setOutputSize = (width, height, fromWidth) => {
+    const keep = lock.checked;
+    const max = 4096;
+    let nextW = clamp(Math.round(width || 0), 16, max);
+    let nextH = clamp(Math.round(height || 0), 16, max);
+    if (keep && stateEdit.ratio > 0) {
+      if (fromWidth) nextH = clamp(Math.round(nextW / stateEdit.ratio), 16, max);
+      else nextW = clamp(Math.round(nextH * stateEdit.ratio), 16, max);
+    }
+    widthInput.value = String(nextW);
+    heightInput.value = String(nextH);
+    paintCrop();
+  };
+
+  const syncRatio = () => {
+    stateEdit.ratio = stateEdit.crop.w / Math.max(stateEdit.crop.h, 1);
+    if (lock.checked) setOutputSize(Number(widthInput.value), Number(heightInput.value), true);
+    else paintCrop();
+  };
+
+  const resetCrop = () => {
+    stateEdit.crop = { x: 0, y: 0, w: stateEdit.naturalW, h: stateEdit.naturalH };
+    stateEdit.ratio = stateEdit.naturalW / Math.max(stateEdit.naturalH, 1);
+    setOutputSize(stateEdit.naturalW, stateEdit.naturalH, true);
+    paintCrop();
+  };
+
+  widthInput.addEventListener("input", () => setOutputSize(Number(widthInput.value), Number(heightInput.value), true));
+  heightInput.addEventListener("input", () => setOutputSize(Number(widthInput.value), Number(heightInput.value), false));
+  lock.addEventListener("change", () => {
+    if (lock.checked) syncRatio();
+    else paintCrop();
+  });
+  resetBtn.onclick = resetCrop;
+
+  const startCropDrag = (event) => {
+    if (!stateEdit.ready || event.button) return;
+    const handle = event.target.closest("[data-handle]");
+    const mode = handle ? handle.dataset.handle : "move";
+    const view = viewRect();
+    const start = {
+      x: event.clientX,
+      y: event.clientY,
+      crop: { ...stateEdit.crop },
+    };
+    trackPointer(event, (ev) => {
+      const dx = (ev.clientX - start.x) * view.scaleX;
+      const dy = (ev.clientY - start.y) * view.scaleY;
+      let { x, y, w, h } = start.crop;
+      if (mode === "move") {
+        x = clamp(x + dx, 0, stateEdit.naturalW - w);
+        y = clamp(y + dy, 0, stateEdit.naturalH - h);
+      } else {
+        if (mode.includes("w")) {
+          const nextX = clamp(x + dx, 0, x + w - 16);
+          w += x - nextX;
+          x = nextX;
+        }
+        if (mode.includes("e")) w = clamp(w + dx, 16, stateEdit.naturalW - x);
+        if (mode.includes("n")) {
+          const nextY = clamp(y + dy, 0, y + h - 16);
+          h += y - nextY;
+          y = nextY;
+        }
+        if (mode.includes("s")) h = clamp(h + dy, 16, stateEdit.naturalH - y);
+      }
+      stateEdit.crop = {
+        x: Math.round(x),
+        y: Math.round(y),
+        w: Math.round(w),
+        h: Math.round(h),
+      };
+      syncRatio();
+    }, () => {});
+  };
+  box.addEventListener("pointerdown", startCropDrag);
+
+  applyBtn.onclick = async () => {
+    if (!stateEdit.ready || stateEdit.busy) return;
+    const outW = Math.max(16, Math.round(Number(widthInput.value) || 0));
+    const outH = Math.max(16, Math.round(Number(heightInput.value) || 0));
+    stateEdit.busy = true;
+    applyBtn.disabled = true;
+    applyBtn.textContent = "Сохраняем…";
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const context = canvas.getContext("2d");
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(
+        preview,
+        stateEdit.crop.x,
+        stateEdit.crop.y,
+        stateEdit.crop.w,
+        stateEdit.crop.h,
+        0,
+        0,
+        outW,
+        outH,
+      );
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("Не удалось сохранить картинку."))), "image/png");
+      });
+      const next = await storeImageFile(new File([blob], "edit.png", { type: "image/png" }));
+      close();
+      done(next);
+    } catch (error) {
+      setStatus(error.message);
+      stateEdit.busy = false;
+      applyBtn.disabled = false;
+      applyBtn.textContent = "Применить";
+    }
+  };
+
+  resizeObserver.observe(stage);
+  loadImageElement(media(state.doc, src)).then((image) => {
+    preview.src = image.src;
+    stateEdit.naturalW = image.naturalWidth;
+    stateEdit.naturalH = image.naturalHeight;
+    stateEdit.ready = true;
+    applyBtn.disabled = false;
+    resetBtn.disabled = false;
+    resetCrop();
+    requestAnimationFrame(paintCrop);
+  }).catch((error) => {
+    setStatus(error.message);
+    close();
+  });
 }
 
 function formatSize(bytes) {
